@@ -51,6 +51,11 @@ def _gateway_online(data: ElcoData) -> bool | None:
     return None
 
 
+def _controller_error(data: ElcoData) -> bool | None:
+    errors = data.discovery.bus_errors
+    return bool(errors) if errors is not None else None
+
+
 class ElcoBinarySensor(ElcoAerotopEntity, BinarySensorEntity):
     def __init__(
         self,
@@ -78,9 +83,13 @@ class ElcoControllerErrorBinarySensor(ElcoBinarySensor):
     """Expose the controller error state and its current error records."""
 
     @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.discovery.bus_errors is not None
+
+    @property
     def extra_state_attributes(self) -> dict[str, object]:
         errors = self.coordinator.data.discovery.bus_errors
-        return {"errors": errors[:10]} if isinstance(errors, list) else {}
+        return {"errors": errors[:10]} if errors is not None else {}
 
 
 async def async_setup_entry(
@@ -110,16 +119,17 @@ def _create_entities(
             )
         )
 
-    if isinstance(data.discovery.bus_errors, list):
-        entities.append(
-            ElcoControllerErrorBinarySensor(
-                coordinator,
-                "controller_error",
-                lambda state: bool(state.discovery.bus_errors),
-                device_class=BinarySensorDeviceClass.PROBLEM,
-                entity_category=EntityCategory.DIAGNOSTIC,
-            )
-        )
+    controller_error = ElcoControllerErrorBinarySensor(
+        coordinator,
+        "controller_error",
+        _controller_error,
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    )
+    if data.discovery.bus_errors is not None or controller_error.has_registry_entry(
+        "binary_sensor"
+    ):
+        entities.append(controller_error)
 
     if features.get("hpSys") or _heat_pump_running(data) is not None:
         entities.append(

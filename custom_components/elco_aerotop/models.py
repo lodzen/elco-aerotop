@@ -835,7 +835,7 @@ class ReadOnlyDiscovery:
     maintenance: Any = None
     automated_monitoring: Any = None
     bsb_boiler_data: Any = None
-    bus_errors: Any = None
+    bus_errors: list[Any] | None = None
     bsb_points: dict[str, Any] = field(default_factory=dict)
     bsb_plant_data: dict[str, Any] = field(default_factory=dict)
     menu_items: dict[str, dict[str, Any]] = field(default_factory=dict)

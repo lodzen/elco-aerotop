@@ -373,6 +373,11 @@ current-holiday writes, and schedule discovery still need reports from populated
 | DHW probe problem | `binary_sensor.<device>_dhw_temperature_error` | Problem | DHW probe/error flag exists |
 | Zone `<zone>` room probe problem | `binary_sensor.<device>_zone_<zone>_room_temperature_error` | Problem | Room probe and error flag exist |
 
+The count includes all returned records. An empty list reports `0` and `off`. If the Remocon
+read fails or returns a value other than a list, both registered sensors show `unavailable` and
+the binary sensor's error records are cleared. On a new installation, the sensors first appear
+when Remocon returns a list. Existing entities retain their IDs and recover when a list returns.
+
 BSB line 7000 can return two simultaneous maintenance messages, so code and priority have two
 entities each. Raw structured maintenance, monitoring, and notice payloads remain in redacted Home
 Assistant diagnostics for fields that do not yet justify dedicated entities.

@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.7
+
+- Fix controller error sensors when Remocon fails to return an error list. Both sensors show
+  unavailable and recover under their existing entity IDs when a valid list returns.
+
 ## 0.4.6
 
 - Accept pasted Remocon plant dashboard URLs in the gateway ID field and correct legacy

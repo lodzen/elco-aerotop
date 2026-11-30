@@ -414,6 +414,11 @@ def _predictive_maintenances(data: ElcoData) -> list[Any] | None:
     return notices if isinstance(notices, list) else None
 
 
+def _controller_error_count(data: ElcoData) -> int | None:
+    errors = data.discovery.bus_errors
+    return len(errors) if errors is not None else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -514,16 +519,16 @@ def _create_entities(
                 entity_category=EntityCategory.DIAGNOSTIC,
             )
         )
-    if isinstance(data.discovery.bus_errors, list):
-        entities.append(
-            ElcoSensor(
-                coordinator,
-                "controller_error_count",
-                lambda state: len(state.discovery.bus_errors),
-                entity_category=EntityCategory.DIAGNOSTIC,
-                measurement=True,
-            )
-        )
+    controller_error_count = ElcoSensor(
+        coordinator,
+        "controller_error_count",
+        _controller_error_count,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        measurement=True,
+        available_fn=lambda state: state.discovery.bus_errors is not None,
+    )
+    if data.discovery.bus_errors is not None or controller_error_count.has_registry_entry("sensor"):
+        entities.append(controller_error_count)
 
     if (
         data.plant.outside_temperature is not None

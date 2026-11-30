@@ -325,6 +325,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 status,
             ),
         )
+        if not isinstance(bus_errors, list):
+            if status["bus_errors"] == "available":
+                status["bus_errors"] = "unavailable:invalid_payload"
+            bus_errors = None
         if not is_bsb:
             status["bsb_boiler_data"] = "unsupported:system_family"
             status["plant_user_data"] = "unsupported:system_family"

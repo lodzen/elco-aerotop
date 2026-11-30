@@ -344,6 +344,9 @@ off-season comfort controls keep their IDs and appear as unavailable.
   background cycle approximately every 60 minutes, independently of the selected normal polling
   interval. Their first deferred refresh starts after the first successful core snapshot, including
   when that snapshot follows a failed poll.
+- The controller error sensors become unavailable when Remocon fails to return an error list.
+  An empty list reports a count of zero and turns the binary sensor off. Both sensors recover
+  under their existing IDs when the error list returns.
 - Zone entities are created from the discovered zones. A valid item that first appears in
   a later snapshot can register its entity then. Existing entities recover on later polls.
 - A reported comfort target or mapped operating mode identifies a native thermostat or water heater.
