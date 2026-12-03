@@ -4,12 +4,48 @@ on:
   release:
     types:
       - published
+      - edited
 
 permissions: {}
 
 jobs:
+  release-title:
+    name: Keep the version in the release tag
+    if: ${{ !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-title-${{ github.event.release.id }}
+    steps:
+      - name: Remove a repeated version prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        shell: python3 {0}
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+
+          endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/{os.environ['RELEASE_ID']}"
+          release = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+          title = release["name"] or ""
+          version = re.escape(release["tag_name"].removeprefix("v"))
+          prefix = re.compile(rf"^(?:ELCO Aerotop\s+)?(?:Release\s+)?v?{version}(?=$|[\s:·–—-])", re.I)
+          summary = title.strip()
+          while match := prefix.match(summary):
+              summary = summary[match.end():].lstrip(" \t:·–—-")
+          if not summary or summary != title.strip():
+              subprocess.run(
+                  ["gh", "api", "--method", "PATCH", endpoint,
+                   "-f", f"name={summary or 'Integration update'}", "--silent"],
+                  check=True,
+              )
+
   release-zip:
     name: Publish release asset
+    if: github.event.action == 'published'
     runs-on: ubuntu-latest
     permissions:
       contents: write

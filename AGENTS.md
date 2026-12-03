@@ -22,6 +22,12 @@ Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 - **Do not modify files via shell commands** (heredocs, sed, awk, patch,
   redirects) — use the editor/file-edit tools so changes land in the IDE.
 
+## Release notes
+
+- Use a short, descriptive GitHub release title such as `Fix Remocon gateway ID handling`.
+  Put the version in the tag. HACS already puts that tag before the release title.
+- Start the notes with the changes. Add a heading when it helps readers find a distinct section.
+
 ## Verification
 
 Run from the repo root:
