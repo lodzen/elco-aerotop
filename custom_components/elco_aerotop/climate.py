@@ -14,10 +14,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.temperature import display_temp
 
 from .capabilities import supports_native_thermostat
 from .const import GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .control_mapping import (
+    ZONE_MODE_COMFORT,
+    ZONE_MODE_REDUCED,
     zone_hvac_mode,
     zone_hvac_modes,
     zone_mode_for_hvac,
@@ -54,8 +57,14 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
 
     @property
     def _target_variable(self) -> NumericVariable:
-        """Return the comfort setpoint controlled in the active season."""
+        """Return the setpoint backing direct thermostat edits."""
+        if self._is_bsb and self._zone.mode.value == ZONE_MODE_REDUCED:
+            return self._zone.temperature_variables(cooling=self._is_cooling is True)[1]
         return self._zone.active_comfort_temperature
+
+    @property
+    def _is_bsb(self) -> bool:
+        return self.coordinator.data.discovery.system_type != SYSTEM_TYPE_GALEVO
 
     @property
     def available(self) -> bool:
@@ -67,6 +76,9 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         cooling = self._is_cooling
         if (
             cooling is not None
+            and (
+                not self._is_bsb or self._zone.mode.value in (ZONE_MODE_COMFORT, ZONE_MODE_REDUCED)
+            )
             and not self._target_variable.read_only
             and self._zone.temperature_write_error(cooling=cooling) is None
         ):
@@ -110,8 +122,20 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
 
     @property
     def target_temperature(self) -> float | None:
-        """Return the active heating or cooling comfort setpoint."""
+        """Return the dial value reported by the controller for the saved mode."""
+        if self._is_bsb:
+            return self._zone.desired_temperature
         return self._target_variable.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attributes = dict(super().extra_state_attributes or {})
+        if self._is_bsb and not self.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE:
+            # HA normally omits the dial value when its temperature control is read-only.
+            attributes[ATTR_TEMPERATURE] = display_temp(
+                self.hass, self.target_temperature, self.temperature_unit, self.precision
+            )
+        return attributes
 
     @property
     def hvac_mode(self) -> HVACMode | None:
@@ -137,17 +161,22 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         return zone_preset(self._zone.mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set the zone comfort temperature through the verified write path."""
+        """Edit the matching setpoint in a direct operating mode."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             raise HomeAssistantError("A target temperature is required")
         cooling = self._is_cooling
         if cooling is None:
             raise HomeAssistantError("Remocon did not report the current plant season")
+        mode = self._zone.mode.value
+        if self._is_bsb and mode not in (ZONE_MODE_COMFORT, ZONE_MODE_REDUCED):
+            raise HomeAssistantError("Select Comfort or Reduced before editing the thermostat")
+        kind = "reduced" if self._is_bsb and mode == ZONE_MODE_REDUCED else "comfort"
         await self.coordinator.async_set_zone_temperature(
             self._zone_number,
-            "cooling_comfort" if cooling else "comfort",
+            f"cooling_{kind}" if cooling else kind,
             float(temperature),
+            expected_mode=mode if self._is_bsb else None,
         )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:

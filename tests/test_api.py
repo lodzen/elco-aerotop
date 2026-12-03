@@ -999,7 +999,73 @@ async def test_dhw_write_preserves_full_plant_state() -> None:
 
 
 @pytest.mark.asyncio
-async def test_zone_mode_write_preserves_complete_set_data_payload() -> None:
+@pytest.mark.parametrize(("old", "new"), [(1, 2), (2, 1), (3, 0), (0, 3), (2, 2)])
+async def test_first_zone_mode_writes_only_line_700(old, new) -> None:
+    point = {
+        "address": 2950516,
+        "valueAsNumber": old,
+        "enumOptions": [{"value": i} for i in range(4)],
+    }
+    session = FakeSession(
+        [
+            *login_responses(),
+            FakeResponse(json_data={"ok": True, "data": [point]}),
+            FakeResponse(json_data={"ok": True, "data": []}),
+        ]
+    )
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    raw = get_data_payload()["data"]
+    await client.async_set_zone_mode(
+        PlantState.parse(raw["plantData"]), ZoneState.parse(1, raw["zoneData"]), mode=new
+    )
+    writes = [c[2]["json"] for c in session.calls if "WriteDataPoints" in c[1]]
+    assert writes == (
+        []
+        if old == new
+        else [
+            [
+                {
+                    "address": 2950516,
+                    "oldOsv": False,
+                    "oldValueAsString": None,
+                    "oldValueAsNumber": old,
+                    "newOsv": False,
+                    "newValueAsString": None,
+                    "newValueAsNumber": new,
+                }
+            ]
+        ]
+    )
+    assert not any("SetData" in c[1] for c in session.calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"osv": True},
+        {"commErrorCode": 12},
+        {"valueAsNumber": None},
+        {"enumOptions": []},
+        {"enumOptions": [{"value": True}]},
+    ],
+)
+async def test_unavailable_first_circuit_mode_never_falls_back_to_dashboard(changes) -> None:
+    point = {"address": 2950516, "valueAsNumber": 2, "enumOptions": [{"value": 1}], **changes}
+    session = FakeSession(
+        [*login_responses(), FakeResponse(json_data={"ok": True, "data": [point]})]
+    )
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    raw = get_data_payload()["data"]
+    with pytest.raises(ValueError):
+        await client.async_set_zone_mode(
+            PlantState.parse(raw["plantData"]), ZoneState.parse(1, raw["zoneData"]), mode=1
+        )
+    assert not any("WriteDataPoints" in c[1] or "SetData" in c[1] for c in session.calls)
+
+
+@pytest.mark.asyncio
+async def test_other_zone_mode_write_preserves_complete_set_data_payload() -> None:
     session = FakeSession(
         [
             *login_responses(),
@@ -1010,7 +1076,9 @@ async def test_zone_mode_write_preserves_complete_set_data_payload() -> None:
     client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
     data = await client.async_get_data([1], use_cache=False)
 
-    await client.async_set_zone_mode(data.plant, data.zones[1], mode=2)
+    raw = {**data.zones[1].raw, "coolComfortTemp": {"value": 24}, "coolReducedTemp": {"value": 28}}
+    zone = ZoneState.parse(2, raw)
+    await client.async_set_zone_mode(data.plant, zone, mode=2)
 
     request_body = session.calls[-1][2]["json"]
     assert request_body["plantData"] == {
@@ -1018,13 +1086,29 @@ async def test_zone_mode_write_preserves_complete_set_data_payload() -> None:
         "gatewayId": "GATEWAY",
     }
     assert request_body["zoneData"] == {
-        **data.zones[1].raw,
+        **raw,
         "gatewayId": "GATEWAY",
-        "zone": 1,
-        "mode": {"value": 2, "allowedOptions": [0, 1, 2, 3]},
+        "zone": 2,
     }
     assert request_body["zoneData"]["holidays"] == data.zones[1].raw["holidays"]
-    assert request_body["viewModel"] == {"zoneNumber": 1}
+    assert request_body["viewModel"] == {
+        "zoneNumber": 2,
+        "zoneMode": 2,
+        "isZoneReduced": True,
+        "isZoneOff": False,
+        "isZoneAuto": False,
+        "isZoneComfort": False,
+        "chComfortTemp": 21,
+        "chReducedTemp": 17,
+        "coolComfortTemp": 24,
+        "coolReducedTemp": 28,
+        "desiredTemp": 21,
+        "antiFreezeTemp": 10,
+        "outsideTemp": "",
+        "holidays": raw["holidays"],
+    }
+    with pytest.raises(ValueError, match="complete zone temperatures"):
+        await client.async_set_zone_mode(data.plant, ZoneState.parse(2, data.zones[1].raw), mode=2)
 
 
 @pytest.mark.asyncio

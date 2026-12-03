@@ -2,6 +2,15 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.8
+
+- Switch BSB Zone 1 operating modes through controller line 700, preserving the saved
+  temperatures. Confirm mode changes with a fresh controller read. Other BSB zones use
+  their own Remocon dashboard request and require complete temperature data.
+- Show the controller's desired room temperature on the BSB thermostat. Direct edits in
+  Comfort and Reduced update the matching seasonal setpoint. Automatic and Protection
+  show the controller target read-only.
+
 ## 0.4.7
 
 - Fix controller error sensors when Remocon fails to return an error list. Both sensors show

@@ -119,11 +119,13 @@ BSB Protection can still request heat. Galevo's separate Off option maps to `off
 cooling-active flag to select cooling targets. On Galevo, **Cooling** or **Cooling Only** selects
 cooling targets. The plant-mode select changes the Galevo plant season.
 
-The thermostat target is the stored comfort setpoint for the selected season. When the Galevo
-plant mode is missing, the thermostat hides the seasonal target and temperature adjustment.
+The BSB thermostat and desired-temperature sensor both show the controller's desired room
+temperature. In Comfort and Reduced, the thermostat edits the corresponding seasonal
+setpoint. In Automatic and Protection, use the separate number entities to edit stored setpoints.
+The Galevo thermostat shows the stored comfort setpoint for the selected season. When the
+Galevo plant mode is missing, the thermostat hides the seasonal target and temperature adjustment.
 Both comfort and reduced values must be present before a zone temperature can be changed.
-The effective request may differ during Automatic, Reduced,
-Protection, or holiday operation; the desired-temperature sensor reports that effective request.
+The desired-temperature sensor can differ from a stored setpoint during scheduled or holiday operation.
 Current temperature comes only from the zone's real room probe. Outdoor, flow, and desired
 temperatures are not substituted because they have different physical meanings. Heating/cooling/
 idle activity appears only when Remocon supplies the activity flags.

@@ -310,7 +310,7 @@ def _multi_zone_data() -> ElcoData:
     ],
 )
 async def test_every_write_cancels_discovery_before_gateway_access(write_name, write) -> None:
-    coordinator = _coordinator()
+    coordinator = _coordinator(FakeApi([_data(), _data(zone_mode=2)]))
     discovery_started = asyncio.Event()
 
     async def busy_discovery() -> None:
@@ -346,14 +346,35 @@ async def test_every_write_cancels_discovery_before_gateway_access(write_name, w
     ids=["dhw", "zone-temperature", "zone-mode", "zone-holiday"],
 )
 async def test_every_pre_write_read_fetches_one_zone_uncached(write) -> None:
-    api = FakeApi([_multi_zone_data()])
+    api = FakeApi([_multi_zone_data(), _data(zone_mode=2)])
     coordinator = _coordinator(api)
     coordinator._zone_numbers = [1, 2]
     coordinator.async_refresh = AsyncMock()
 
     await write(coordinator)
 
-    assert api.get_data_arguments == [([1], False)]
+    expected_reads = 2 if api.write_calls[0][0] == "zone_mode" else 1
+    assert api.get_data_arguments == [([1], False)] * expected_reads
+
+
+@pytest.mark.asyncio
+async def test_acknowledged_bsb_mode_must_be_observed_and_is_never_replayed() -> None:
+    api = FakeApi([_data(), _data()])
+    coordinator = _coordinator(api)
+    coordinator.async_refresh = AsyncMock()
+    with pytest.raises(HomeAssistantError, match="not confirmed"):
+        await coordinator.async_set_zone_mode(1, 2)
+    assert len(api.write_calls) == 1
+    assert api.get_data_arguments == [([1], False), ([1], False)]
+
+
+@pytest.mark.asyncio
+async def test_thermostat_edit_checks_mode_again_under_command_lock() -> None:
+    api = FakeApi([_data(zone_mode=1)])
+    coordinator = _coordinator(api)
+    with pytest.raises(HomeAssistantError, match="mode changed"):
+        await coordinator.async_set_zone_temperature(1, "reduced", 20, expected_mode=2)
+    assert api.write_calls == []
 
 
 @pytest.mark.asyncio

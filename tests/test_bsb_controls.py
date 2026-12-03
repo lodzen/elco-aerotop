@@ -27,6 +27,7 @@ def _point(address: str, value: float, **extra):
 def test_writable_addresses_are_limited_to_reviewed_controls() -> None:
     assert {
         "2950338",
+        "2950516",
         "2950546",
         "2950646",
         "2950653",

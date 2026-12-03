@@ -41,6 +41,7 @@ class BsbNumberControlSpec:
             raise ValueError(f"Value {value} does not align with step {self.step}")
 
 
+HEATING_CIRCUIT_1_MODE_ADDRESS: Final = "2950516"
 HOLIDAY_OPERATING_LEVEL_ADDRESS: Final = "2950338"
 HOLIDAY_OPERATING_LEVEL_OPTIONS: Final = ("Reduced", "Frost protection")
 
@@ -77,6 +78,7 @@ BSB_NUMBER_CONTROL_SPECS: Final = {
 
 BSB_WRITABLE_ADDRESSES: Final = frozenset(
     {
+        HEATING_CIRCUIT_1_MODE_ADDRESS,
         HOLIDAY_OPERATING_LEVEL_ADDRESS,
         *(spec.address for spec in BSB_NUMBER_CONTROL_SPECS.values()),
     }

@@ -124,6 +124,12 @@ async def test_mixed_controller_gateways_work_together(hass, monkeypatch, same_a
 
     await hass.services.async_call(
         "climate",
+        "set_preset_mode",
+        {"entity_id": bsb_thermostat, "preset_mode": "comfort"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "climate",
         "set_temperature",
         {"entity_id": bsb_thermostat, "temperature": 22},
         blocking=True,

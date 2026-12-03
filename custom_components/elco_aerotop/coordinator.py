@@ -1216,6 +1216,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         zone_number: int,
         kind: str,
         value: float,
+        *,
+        expected_mode: int | None = None,
     ) -> None:
         """Safely update one zone temperature while preserving its companion value."""
         galevo = self._system_type() == SYSTEM_TYPE_GALEVO
@@ -1228,6 +1230,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
                     cooling = kind.startswith("cooling_")
+                    if expected_mode is not None and zone.mode.value != expected_mode:
+                        raise ValueError("Zone mode changed before the thermostat edit")
                     if error := zone.temperature_write_error(cooling=cooling):
                         raise ValueError(error)
                     comfort_variable, reduced_variable = zone.temperature_variables(cooling=cooling)
@@ -1634,7 +1638,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                             mode,
                         ),
                         description=f"Heating zone {zone_number} mode change",
-                        verify_success=galevo,
+                        verify_success=True,
                     )
                 await self._async_refresh_after_write()
                 if write_failure is not None:

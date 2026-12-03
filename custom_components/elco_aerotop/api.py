@@ -25,7 +25,7 @@ from aiohttp import (
 )
 from yarl import URL
 
-from .bsb_controls import BSB_WRITABLE_ADDRESSES
+from .bsb_controls import BSB_WRITABLE_ADDRESSES, HEATING_CIRCUIT_1_MODE_ADDRESS, bsb_point_number
 from .const import (
     AUTOMATED_MONITORING_PATH,
     BSB_BOILER_DATA_PATH,
@@ -1637,16 +1637,58 @@ class ElcoApiClient:
             return
         self._require_supported_system()
         allowed_modes = {option.value for option in zone.mode.options}
-        if allowed_modes and mode not in allowed_modes:
+        if isinstance(mode, bool) or mode not in allowed_modes:
             raise ValueError(f"Unsupported zone mode: {mode}")
 
+        if zone.number == 1:
+            address = HEATING_CIRCUIT_1_MODE_ADDRESS
+            points = await self.async_get_bsb_points((address,), command=True)
+            point = points.get(address)
+            if not isinstance(point, dict) or bsb_point_number(point) is None:
+                raise ValueError("Remocon did not return heating circuit 1 operating mode")
+            options = point.get("enumOptions")
+            if not isinstance(options, list) or not any(
+                isinstance(option, dict)
+                and type(option.get("value")) in (int, float)
+                and option["value"] == mode
+                for option in options
+            ):
+                raise ValueError(f"Heating circuit 1 does not offer mode {mode}")
+            if bsb_point_number(point) != mode:
+                await self.async_write_bsb_point(point, mode)
+            return
+
+        # Other zones have separate BSB addresses. Use the dashboard's zone-scoped
+        # command with its original snapshots and edited form values.
+        if not isinstance(zone.raw.get("holidays"), list):
+            raise ValueError("Remocon did not return the zone holiday periods")
+        for cooling in (False, True):
+            if any(var.value is None for var in zone.temperature_variables(cooling=cooling)):
+                raise ValueError("Remocon did not return the complete zone temperatures")
+        if zone.desired_temperature is None:
+            raise ValueError("Remocon did not return the desired room temperature")
         plant_data, zone_data = self._set_data_snapshots(plant, zone)
-        raw_mode = zone_data.get("mode")
-        if not isinstance(raw_mode, dict):
-            raw_mode = {}
-            zone_data["mode"] = raw_mode
-        raw_mode["value"] = mode
-        await self._post_set_data(plant_data, zone_data, zone.number)
+        outside = plant_data.get("outsideTemp")
+        show_outside = plant_data.get("hasOutsideTempProbe") and not plant_data.get(
+            "outsideTempError"
+        )
+        view_model = {
+            "zoneNumber": zone.number,
+            "zoneMode": mode,
+            "isZoneOff": mode == 0,
+            "isZoneAuto": mode == 1,
+            "isZoneReduced": mode == 2,
+            "isZoneComfort": mode == 3,
+            "chComfortTemp": zone.comfort_temperature.value,
+            "chReducedTemp": zone.reduced_temperature.value,
+            "coolComfortTemp": zone.cooling_comfort_temperature.value,
+            "coolReducedTemp": zone.cooling_reduced_temperature.value,
+            "desiredTemp": zone.desired_temperature,
+            "antiFreezeTemp": 10,
+            "outsideTemp": f"{outside} °C" if show_outside and outside is not None else "",
+            "holidays": zone_data["holidays"],
+        }
+        await self._post_set_data(plant_data, zone_data, zone.number, view_model=view_model)
 
     async def async_set_zone_holiday(
         self,
@@ -1753,6 +1795,8 @@ class ElcoApiClient:
         plant_data: dict[str, Any],
         zone_data: dict[str, Any],
         zone_number: int,
+        *,
+        view_model: dict[str, Any] | None = None,
     ) -> None:
         """Send one complete PlantHomeBsb SetData command."""
         await self._request_json(
@@ -1761,6 +1805,6 @@ class ElcoApiClient:
             body={
                 "plantData": plant_data,
                 "zoneData": zone_data,
-                "viewModel": {"zoneNumber": zone_number},
+                "viewModel": view_model if view_model is not None else {"zoneNumber": zone_number},
             },
         )

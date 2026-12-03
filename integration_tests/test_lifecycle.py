@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -39,8 +40,13 @@ def fake_gateway(monkeypatch, *, gate=None, fail_first=False):
     api.async_get_maintenance.return_value = {}
     api.async_get_automated_monitoring.return_value = {}
     api.async_get_bsb_plant_data.return_value = {}
-    raw = FIXTURE["get_data"]
+    raw = deepcopy(FIXTURE["get_data"])
     first_attempt = asyncio.Event()
+
+    def set_zone_mode(_plant, _zone, *, mode):
+        raw["zoneData"]["mode"]["value"] = mode
+
+    api.async_set_zone_mode.side_effect = set_zone_mode
 
     async def get_data(*args, **kwargs):
         first_attempt.set()
@@ -251,6 +257,13 @@ async def test_existing_bsb_entry_on_real_ha(hass, monkeypatch):
     )
     assert api.async_get_data.await_count == 1
     await hass.services.async_call(
+        "climate",
+        "set_preset_mode",
+        {"entity_id": thermostat, "preset_mode": "comfort"},
+        blocking=True,
+    )
+    assert hass.states.get(thermostat).attributes["preset_mode"] == "comfort"
+    await hass.services.async_call(
         "climate", "set_temperature", {"entity_id": thermostat, "temperature": 22}, blocking=True
     )
     api.async_set_zone_temperatures.assert_awaited_once()
@@ -276,6 +289,14 @@ async def test_bsb_selects_expose_additional_controller_modes(hass, monkeypatch)
     zone = ZoneState.parse(1, {**raw["zoneData"], "mode": {"value": 1, "allowedOptions": [1, 9]}})
     api.async_get_data.side_effect = None
     api.async_get_data.return_value = ElcoData(GATEWAY_ID, plant, {1: zone})
+
+    def set_additional_zone_mode(_plant, _zone, *, mode):
+        changed_zone = ZoneState.parse(
+            1, {**zone.raw, "mode": {"value": mode, "allowedOptions": [1, 9]}}
+        )
+        api.async_get_data.return_value = ElcoData(GATEWAY_ID, plant, {1: changed_zone})
+
+    api.async_set_zone_mode.side_effect = set_additional_zone_mode
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -293,6 +314,7 @@ async def test_bsb_selects_expose_additional_controller_modes(hass, monkeypatch)
             "select", "select_option", {"entity_id": select, "option": "9"}, blocking=True
         )
     assert api.async_set_zone_mode.await_args.kwargs["mode"] == 9
+    assert entry.runtime_data.data.zones[1].mode.value == 9
     assert api.async_set_dhw.await_args.kwargs["mode"] == 9
 
 

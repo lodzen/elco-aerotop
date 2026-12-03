@@ -303,8 +303,8 @@ Write commands preserve the controller values required by their endpoint.
 
 | User-facing control | Remocon value written | Preserved companion values |
 |---|---|---|
-| Thermostat target | Active heating or cooling comfort temperature | Matching reduced temperature and current zone payload |
-| Zone HVAC mode or preset | Zone operating mode | BSB uses fresh plant and zone data. Galevo sends the previous mode. |
+| Thermostat target | BSB edits the Comfort or Reduced setpoint for the selected mode and season. Galevo edits the active season's comfort setpoint. | The companion setpoint and current zone data |
+| Zone HVAC mode or preset | Zone operating mode | BSB Zone 1 writes only controller line 700. Other BSB zones use their own dashboard data. Galevo sends the previous mode. Mode changes require a fresh readback. |
 | Hot-water target or mode | Comfort, reduced/economy, or operating mode | BSB uses the full comfort/reduced/mode group. Galevo preserves the scheduled pair and sends the previous value for individual mode or always-active target changes. |
 | BSB Holiday until or cancel | Current zone holiday. Setting it also selects Automatic mode. | Fresh plant and zone data |
 | Galevo Holiday switch | Plant-wide holiday period or cancellation | Local start and end dates for activation, and the local current time for cancellation |
@@ -321,6 +321,10 @@ The holiday date and cancel button reproduce Remocon's current-holiday workflow,
 controller's underlying eight-slot table. Setting a final day starts the holiday immediately,
 uses that day inclusively, and changes the zone to Automatic. Cancelling does not restore the mode
 that was active before the holiday.
+
+The BSB thermostat shows the desired room temperature reported by Remocon. It can differ
+from the saved Comfort or Reduced setpoint. In Automatic and Protection the dial is
+read-only. Use the separate temperature number entities to edit the saved setpoints.
 
 The thermostat exposes `cool` when BSB reports cooling active or Galevo selects **Cooling**
 or **Cooling Only** as its plant mode. Use the Galevo plant-mode select to change the plant season.

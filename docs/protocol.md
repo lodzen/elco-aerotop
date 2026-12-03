@@ -451,15 +451,19 @@ and a failed read reports an unknown outcome. `Retry-After` suppresses that imme
 read. Only an explicit authentication rejection can renew the session and replay once; the rejected
 request was not accepted as an authenticated controller command.
 
-A heating-zone mode uses:
+For BSB Zone 1, the integration reads heating-circuit line 700, checks the requested mode
+against the zone and datapoint options, and writes that address alone when a change is needed.
+A fresh zone read verifies the operating mode.
+
+Other BSB zones use the dashboard endpoint for their own zone number.
 
 ```text
 POST /R2/PlantHomeBsb/SetData/{gateway}
 ```
 
-The body contains complete fresh `plantData` and `zoneData` snapshots plus
-`viewModel.zoneNumber`. A mode change mutates only `zoneData.mode.value` inside that copied
-snapshot.
+The body includes fresh `plantData` and `zoneData` snapshots with the previous mode.
+The edited `viewModel` supplies the requested mode, mode flags, temperatures, and holiday
+periods. The integration requires the complete set of zone temperatures before sending it.
 
 Remocon's current-holiday workflow uses the same endpoint and complete snapshot. Creating a period
 appends a holiday DTO with `index`, `fromAsIso` set to now, the inclusive `toAsIso` final day,
@@ -468,7 +472,7 @@ appends a holiday DTO with `index`, `fromAsIso` set to now, the inclusive `toAsI
 mode `1`; cancellation preserves the resulting mode. Home Assistant deliberately does not expose
 future start dates or arbitrary access to the controller's eight underlying slots.
 
-Four reviewed heating-circuit settings use Remocon's BSB compare-and-set endpoint:
+Five reviewed heating-circuit settings use Remocon's BSB compare-and-set endpoint.
 
 ```text
 POST /R2/PlantMenuBsb/WriteDataPoints/{gateway}
@@ -477,16 +481,17 @@ POST /R2/PlantMenuBsb/WriteDataPoints/{gateway}
 | Display line | Internal address | Writable value |
 |---:|---:|---|
 | 648 | `2950338` | Holiday operating level: Reduced or Frost protection |
+| 700 | `2950516` | Heating circuit 1 operating mode |
 | 714 | `2950546` | Frost-protection setpoint, additionally capped by fresh line 712 (`2950544`) |
 | 720 | `2950646` | Heating-curve slope |
 | 730 | `2950653` | Summer/winter heating limit |
 
 Each request contains exactly one item with `address`, `oldOsv`, `oldValueAsString`,
 `oldValueAsNumber`, `newOsv`, `newValueAsString`, and `newValueAsNumber`. The old values come from
-an immediate `ReadDataPoints` call. A second immediate read must confirm the new numeric value even
-after an HTTP success. Line 648's numeric value is selected by matching the server-provided enum
-text; no numeric code is assumed. The API layer rejects every address outside this four-address
-allowlist.
+an immediate `ReadDataPoints` call. For line 700 the integration confirms the mode through the
+zone readback. For the other settings it reads the datapoint again to confirm the new value.
+Line 648's numeric value is selected by matching the server-provided enum text. The API
+layer limits writes to the addresses in this table.
 
 The command-path BSB reads use the same bounded safe-read policy as `GetData`: one transparent
 authentication renewal and one immediate retry for a fast retryable transport interruption,
