@@ -79,6 +79,14 @@ class ElcoBinarySensor(ElcoAerotopEntity, BinarySensorEntity):
         return self._value_fn(self.coordinator.data)
 
 
+class ElcoDhwOutputSensor(ElcoBinarySensor):
+    """Report the Q3 output command only while a valid reading is available."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+
 class ElcoControllerErrorBinarySensor(ElcoBinarySensor):
     """Expose the controller error state and its current error records."""
 
@@ -107,6 +115,10 @@ def _create_entities(
     data = coordinator.data
     features = data.discovery.features
     entities: list[BinarySensorEntity] = []
+    if (trial := coordinator.operating_trial) is not None:
+        output = ElcoDhwOutputSensor(coordinator, "dhw_output_active", lambda _: trial.output)
+        if trial.output is not None or output.has_registry_entry("binary_sensor"):
+            entities.append(output)
 
     if _gateway_online(data) is not None:
         entities.append(

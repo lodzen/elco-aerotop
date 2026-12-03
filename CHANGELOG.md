@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.12b1
+
+- Add read-only BSB heat pump controller status (8006) and DHW output Q3 (8820).
+- Sample both points every five minutes on BSB heat-pump installations. Keep seven
+  days of local observations across restarts and include them in entry diagnostics.
+  See the [operating-status field trial](docs/entities.md#bsb-operating-status-field-trial).
+
 ## 0.4.11
 
 - Refresh plant warnings, gateway connectivity and controller errors on scheduled polls and

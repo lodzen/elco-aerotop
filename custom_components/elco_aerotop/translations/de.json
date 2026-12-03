@@ -61,6 +61,7 @@
       "dhw_temperature_error": { "name": "Störung des Warmwasserfühlers" },
       "flame_on": { "name": "Flamme brennt" },
       "gateway_online": { "name": "Gateway online" },
+      "dhw_output_active": { "name": "Trinkwasserausgang Q3 aktiv" },
       "heat_pump_running": { "name": "Wärmepumpe läuft" },
       "holiday_active": { "name": "Ferienbetrieb aktiv" },
       "outside_temperature_error": { "name": "Störung des Außentemperaturfühlers" },
@@ -139,6 +140,7 @@
         "name": "Elektrische Zusatzheizung des Heizkreises",
         "state": { "off": "Aus", "on": "Ein" }
       },
+      "heat_pump_controller_status": { "name": "Wärmepumpenstatus laut Regler" },
       "controller_clock": { "name": "Regleruhr" },
       "controller_error_count": { "name": "Anzahl der Reglerstörungen" },
       "cooling_2_flow_setpoint": { "name": "Kühlkreis 2 – Vorlaufsollwert" },

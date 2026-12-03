@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import replace
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
@@ -63,6 +63,9 @@ from .models import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from .operating_trial import OperatingTrial
 
 _SLOW_DISCOVERY_INTERVAL_SECONDS = 3600
 _OPTIONAL_PROBE_TIMEOUT = 65
@@ -135,6 +138,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
         self.unloading = False
+        self.operating_trial: OperatingTrial | None = None
         self._write_refresh_task: asyncio.Task[Any] | None = None
         self._transient_failure_count = 0
         self._optional_transient_failures = 0
@@ -802,6 +806,31 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             with suppress(asyncio.CancelledError):
                 await task
         await self._async_cancel_deferred_discovery()
+
+    async def async_read_operating_points(self) -> tuple[dict[str, Any], dict[str, str]]:
+        """Read each trial point independently, yielding priority to normal gateway work."""
+        from .operating_trial import DHW_ADDRESS, STATUS_ADDRESS
+
+        points: dict[str, Any] = {}
+        outcomes: dict[str, str] = {}
+        for line, address in (("8006", STATUS_ADDRESS), ("8820", DHW_ADDRESS)):
+            if self.unloading or self._gateway_backoff() or not self.last_update_success:
+                outcomes[line] = "deferred"
+                continue
+            if self._gateway_lock.locked() or self._command_lock.locked():
+                outcomes[line] = "busy"
+                continue
+            try:
+                async with self._gateway_lock, asyncio.timeout(_BSB_PROBE_TIMEOUT):
+                    response = await self.api.async_get_bsb_points((address,))
+                if address in response:
+                    points[address] = response[address]
+                outcomes[line] = "ok" if address in response else "gap"
+            except (ElcoApiError, TimeoutError) as err:
+                if isinstance(err, ElcoApiError):
+                    self._record_response_backoff(err)
+                outcomes[line] = type(err).__name__
+        return points, outcomes
 
     def _record_gateway_backoff(self, delay: float) -> None:
         self._gateway_retry_not_before = max(

@@ -635,3 +635,31 @@ device Activity view much busier, especially when raw and native entities reflec
 Fresh setups omit redundant write entities. Optional read-only diagnostic entities can be enabled
 for controller-specific states. Existing standalone controls can be disabled individually while the
 native controls continue to work.
+
+## BSB operating-status field trial
+
+The Marketplace prerelease samples two read-only signals on BSB heat-pump gateways.
+The first sample is due five minutes after the integration loads. Each entity appears
+after its first usable reading. A missing or failed reading makes that entity unavailable.
+
+| Entity | Controller source | Interpretation |
+|---|---|---|
+| Heat pump controller status | 8006 | The controller's own status label, or its numeric code when no label is supplied. |
+| DHW output active (Q3) | 8820 | The electrical command for the domestic hot-water output. Physical valve position requires separate feedback. |
+
+Q3 off alone cannot distinguish space heating from idle. Lines 8000 (heating circuit)
+and 8003 (DHW status) still need verified Remocon field addresses.
+
+The beta keeps a rolling seven days of observations locally per entry, including
+timestamps (Unix seconds UTC), gaps, and the most recent core snapshot's tank and
+heating-circuit flow temperatures and zone demand. Use `core_snapshot_at` to check
+the age of that context. Reads yield to other gateway work and respect rate limits.
+The capture continues after Q3 changes in either direction and resumes after restart.
+Offline periods appear as gaps between timestamps. Short cycles can fall between samples.
+
+Open **Settings → Devices & services → ELCO Aerotop**, then select **Download
+diagnostics** from the entry menu. For the trial, share only the
+`data.operating_status_trial` section. A timestamp with the mode shown on the
+physical controller or in Remocon helps verify the operating mode independently.
+Returning to stable stops collection. Removing the entry while running the beta
+deletes its saved observations.

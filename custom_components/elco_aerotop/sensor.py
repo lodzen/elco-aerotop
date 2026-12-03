@@ -481,6 +481,15 @@ def _create_entities(
     bsb_family = data.discovery.system_type != SYSTEM_TYPE_GALEVO
 
     if data.discovery.system_type == SYSTEM_TYPE_BSB and features.get("hpSys") is True:
+        if (trial := coordinator.operating_trial) is not None:
+            status = ElcoSensor(
+                coordinator,
+                "heat_pump_controller_status",
+                lambda _: trial.status,
+                available_fn=lambda _: trial.status is not None,
+            )
+            if trial.status is not None or status.has_registry_entry("sensor"):
+                entities.append(status)
         for key, address in BSB_LIVE_POINTS.items():
             live_sensor = ElcoBsbLiveSensor(coordinator, key, address)
             if live_sensor.native_value is not None or live_sensor.has_registry_entry("sensor"):

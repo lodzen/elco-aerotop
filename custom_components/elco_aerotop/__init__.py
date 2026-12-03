@@ -55,6 +55,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         f"{DOMAIN} first refresh",
         eager_start=False,
     )
+    from .operating_trial import OperatingTrial
+
+    coordinator.operating_trial = OperatingTrial(coordinator, entry.entry_id)
+    coordinator.operating_trial.start()
     return True
 
 
@@ -75,9 +79,20 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload an ELCO Aerotop config entry."""
     coordinator = entry.runtime_data
     coordinator.unloading = True
+    if coordinator.operating_trial is not None:
+        await coordinator.operating_trial.async_stop()
     await coordinator.async_stop_background_discovery()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         coordinator.unloading = False
+        if coordinator.operating_trial is not None:
+            coordinator.operating_trial.start()
         await coordinator.async_request_refresh()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the field-trial records belonging to a deleted entry."""
+    from .operating_trial import trial_store
+
+    await trial_store(hass, entry.entry_id).async_remove()

@@ -31,6 +31,11 @@ async def async_get_config_entry_diagnostics(
             {CONF_USERNAME, CONF_PASSWORD, CONF_GATEWAY_ID},
         ),
         "status": "waiting_for_first_snapshot" if raw_data is None else "snapshot_available",
+        "operating_status_trial": (
+            await coordinator.operating_trial.async_report(secrets)
+            if coordinator.operating_trial is not None
+            else None
+        ),
         "response_schema": schema_inventory(raw_data, secrets),
         "data": sanitize_diagnostics(raw_data, secrets),
     }
