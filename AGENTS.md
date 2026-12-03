@@ -35,5 +35,9 @@ uv run --locked pytest integration_tests
 uv run --locked ty check
 ```
 
+Before pushing, run the locked Home Assistant integration suite on the exact revision being
+sent. Enable the repository pre-push hook as described in the README. For web or API
+updates, run the same check separately and report if verification is only possible in CI.
+
 The dev environment is uv-managed; `homeassistant` and
 `pytest-homeassistant` install only on Python >= 3.14.2.

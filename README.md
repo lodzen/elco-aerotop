@@ -515,7 +515,21 @@ uv run --locked pytest integration_tests
 uv run --locked ty check
 ```
 
-GitHub Actions additionally runs Home Assistant hassfest and HACS repository validation.
+Enable the pre-push check once per clone:
+
+```bash
+git config --local core.hooksPath .githooks
+```
+
+If you already use custom Git hooks, have your existing pre-push hook delegate to
+`.githooks/pre-push` with Git's ref updates on standard input. The hook runs the locked
+Home Assistant integration tests with Python 3.14.2+ (3.14 series) on each distinct commit
+being pushed. It tests a temporary copy of the committed files, so your working changes
+stay separate. A test failure or missing dependency stops the push.
+
+GitHub Actions validates pull requests, pushes to `main`, and `v*` tags. It also runs
+Home Assistant hassfest and HACS repository validation. GitHub web and API updates
+bypass local Git hooks.
 
 ## Support and contributions
 
