@@ -142,6 +142,18 @@ async def test_mixed_controller_gateways_work_together(hass, monkeypatch, same_a
     galevo_api.async_set_galevo_plant_mode.assert_awaited_once_with(0, old_mode=1)
     bsb_api.async_set_galevo_plant_mode.assert_not_awaited()
 
+    # Command readbacks reuse health data on both families.
+    bsb_api.async_get_plant_header.assert_awaited_once()
+    bsb_api.async_get_bus_errors.assert_awaited_once()
+    galevo_api.async_get_plant_header.assert_awaited_once()
+    galevo_api.async_get_bus_errors.assert_awaited_once()
+    galevo_api.async_get_plant_header.return_value = {"gwOnline": False}
+    galevo_api.async_get_bus_errors.return_value = [{"code": 1}]
+    await galevo_entry.runtime_data.async_refresh()
+    assert galevo_entry.runtime_data.data.discovery.plant_header == {"gwOnline": False}
+    assert galevo_entry.runtime_data.data.discovery.bus_errors == [{"code": 1}]
+    bsb_api.async_get_plant_header.assert_awaited_once()
+
     assert await hass.config_entries.async_unload(bsb_entry.entry_id)
     assert galevo_entry.state is ConfigEntryState.LOADED
     assert hass.states.get(plant_mode).state == "Summer"

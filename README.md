@@ -248,7 +248,9 @@ Open **Settings → Devices & services → ELCO Aerotop → Configure** to chang
 |---|---:|---:|---:|---|
 | Polling interval | 3,600 seconds | 60 seconds | 3,600 seconds | The default is one hour. A shorter interval increases traffic to the undocumented Remocon service. |
 
-This option controls the normal plant, zone, and system-item refresh. The slower read-only
+This option controls the normal plant, zone, and system-item refresh, including **Plant status**,
+**Gateway online**, **Controller error**, and **Controller error count**. Press **Refresh** to
+check for new or cleared warnings before the next scheduled poll. The slower read-only
 discovery families—schedules, maintenance, automated monitoring, controller diagnostics, and
 energy history—run once in the background after setup and then approximately every 60 minutes.
 Their cadence is calculated from the selected polling interval, so choosing a shorter normal poll
@@ -256,8 +258,8 @@ does not make these controller-heavy requests run unnecessarily often, and the o
 does not postpone them for 12 hours.
 
 The integration reloads automatically when the option changes. A successful write requests
-a core refresh. The **Refresh** button requests the same core refresh and honors any
-server-imposed backoff; the deferred diagnostic schedule is independent.
+a core refresh to confirm the command. That readback skips the optional plant-header and
+controller-error requests. Scheduled and manual refreshes honor Remocon's polling backoff.
 
 ## Write-safety model
 
@@ -361,6 +363,9 @@ off-season comfort controls keep their IDs and appear as unavailable.
 - The controller error sensors become unavailable when Remocon fails to return an error list.
   An empty list reports a count of zero and turns the binary sensor off. Both sensors recover
   under their existing IDs when the error list returns.
+  The plant header is read independently. A failed header read leaves plant status and gateway
+  connectivity unknown. **Last successful update** records a complete core data refresh and
+  can advance even when an optional health read fails.
 - Zone entities are created from the discovered zones. A valid item that first appears in
   a later snapshot can register its entity then. Existing entities recover on later polls.
 - A reported comfort target or mapped operating mode identifies a native thermostat or water heater.

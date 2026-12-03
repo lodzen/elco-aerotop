@@ -218,6 +218,12 @@ class FakeApi:
     async def async_get_system_items(self, _features, _zones, **_kwargs):
         return {}
 
+    async def async_get_plant_header(self):
+        return {"errorType": 0}
+
+    async def async_get_bus_errors(self):
+        return []
+
     def _record_write(self, name: str, args: tuple, kwargs: dict) -> None:
         self.write_calls.append((name, args, kwargs))
         response = (

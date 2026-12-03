@@ -275,6 +275,37 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         report = self.data.discovery.galevo_annual_metering
         return report if report is not None and report.year == self._local_now().year - 1 else None
 
+    async def _async_read_plant_health(self, status: dict[str, str]) -> None:
+        """Refresh both independent health sources while holding the gateway lock."""
+        if self._gateway_backoff():
+            status["plant_header"] = status["bus_errors"] = "deferred:backoff"
+            header, errors = {}, None
+        else:
+            header, errors = await asyncio.gather(
+                self._async_optional_probe(
+                    "plant_header", self.api.async_get_plant_header(), status
+                ),
+                self._async_optional_probe("bus_errors", self.api.async_get_bus_errors(), status),
+            )
+        if not isinstance(header, dict):
+            if status["plant_header"] == "available":
+                status["plant_header"] = "unavailable:invalid_payload"
+            header = {}
+        if not isinstance(errors, list):
+            if status["bus_errors"] == "available":
+                status["bus_errors"] = "unavailable:invalid_payload"
+            errors = None
+        self._slow_discovery = replace(
+            self._slow_discovery,
+            plant_header=header,
+            bus_errors=errors,
+            probe_status={
+                **self._slow_discovery.probe_status,
+                "plant_header": status["plant_header"],
+                "bus_errors": status["bus_errors"],
+            },
+        )
+
     async def _async_refresh_core_discovery(
         self,
         data: ElcoData,
@@ -295,19 +326,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         # the worst-case setup time grow by one timeout per endpoint.
         (
             plant_metadata,
-            plant_header,
             plant_user_data,
             bsb_boiler_data,
-            bus_errors,
         ) = await asyncio.gather(
             self._async_optional_probe(
                 "plant_metadata",
                 self.api.async_get_plant_metadata(),
-                status,
-            ),
-            self._async_optional_probe(
-                "plant_header",
-                self.api.async_get_plant_header(),
                 status,
             ),
             # The GetUserData endpoint answers 200 with an empty payload on
@@ -322,16 +346,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 (self.api.async_get_bsb_boiler_data() if is_bsb else _null_probe()),
                 status,
             ),
-            self._async_optional_probe(
-                "bus_errors",
-                self.api.async_get_bus_errors(),
-                status,
-            ),
         )
-        if not isinstance(bus_errors, list):
-            if status["bus_errors"] == "available":
-                status["bus_errors"] = "unavailable:invalid_payload"
-            bus_errors = None
         if not is_bsb:
             status["bsb_boiler_data"] = "unsupported:system_family"
             status["plant_user_data"] = "unsupported:system_family"
@@ -359,10 +374,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             features=self._features,
             features_response=self.api.last_features_response,
             plant_metadata=plant_metadata if isinstance(plant_metadata, dict) else {},
-            plant_header=plant_header if isinstance(plant_header, dict) else {},
             plant_user_data=plant_user_data if isinstance(plant_user_data, dict) else {},
             bsb_boiler_data=bsb_boiler_data,
-            bus_errors=bus_errors,
             probe_status=status,
             system_type=self._system_type(),
         )
@@ -691,6 +704,19 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Merge optional data into the latest core snapshot."""
         if self.unloading:
             return
+        # A regular poll can finish between two deferred requests. Only that
+        # poll owns the health values and the outcome of their source reads.
+        latest = self._slow_discovery
+        status = dict(discovery.probe_status)
+        for key in ("plant_header", "bus_errors"):
+            if key in latest.probe_status:
+                status[key] = latest.probe_status[key]
+        discovery = replace(
+            discovery,
+            plant_header=latest.plant_header,
+            bus_errors=latest.bus_errors,
+            probe_status=status,
+        )
         self._slow_discovery = discovery
         current = self.data
         discovery = replace(
@@ -905,6 +931,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     status.update(self._slow_discovery.probe_status)
                 else:
                     self._polls_until_slow_discovery -= 1
+
+                if not write_refresh:
+                    await self._async_read_plant_health(status)
 
             if self.unloading:
                 raise UpdateFailed("The integration is unloading")

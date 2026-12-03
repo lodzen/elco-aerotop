@@ -47,6 +47,13 @@ response and the current family's snapshot data for schema inspection.
 
 The following calls expand model discovery without enabling any corresponding write operation:
 
+Both controller families read the plant header and controller error list at setup and on each
+regular or manual poll. The header supplies plant status, gateway connectivity and appliance
+identity. The error list supplies the controller problem flag, count and error records. Each
+response replaces its previous snapshot, including when a field or record disappears.
+Command readbacks skip these two requests. Deferred discovery preserves the latest health
+results if it finishes after a newer poll.
+
 | Source | Controller | Method and path |
 |---|---|---|
 | Plant metadata | Both | `GET /api/v2/remote/plants/lite` |

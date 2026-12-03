@@ -408,9 +408,11 @@ def _plant_status(data: ElcoData) -> str | None:
             return value.strip() or None
         return status.strip() or None
     error_type = _plant_header_value(data, "errorType", "ErrorType")
+    if isinstance(error_type, bool) or not isinstance(error_type, int | str):
+        return None
     if error_type == 0:
         return "OK"
-    return str(error_type) if error_type is not None else None
+    return str(error_type)
 
 
 def _appliance_serial(data: ElcoData) -> str | None:

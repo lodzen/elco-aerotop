@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.11
+
+- Refresh plant warnings, gateway connectivity and controller errors on scheduled polls and
+  when the Refresh button is pressed. New and cleared warnings now appear without a reload.
+- Keep health readings independent when one endpoint fails, and prevent slower background
+  discovery from restoring old warnings or error records.
+
 ## 0.4.10
 
 - Add read-only BSB heat-pump sensors for heat output, evaporator heat absorption,

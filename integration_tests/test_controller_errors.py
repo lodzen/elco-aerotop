@@ -45,7 +45,7 @@ async def test_controller_error_sensors_recover_after_failed_read(
     api.async_get_bus_errors.return_value = payload
     api.async_get_bus_errors.side_effect = failure
     coordinator = entry.runtime_data
-    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data.discovery.probe_status["bus_errors"] == probe_status
     assert hass.states.get(count_id).state == STATE_UNAVAILABLE
@@ -55,7 +55,7 @@ async def test_controller_error_sensors_recover_after_failed_read(
 
     api.async_get_bus_errors.side_effect = None
     api.async_get_bus_errors.return_value = []
-    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    await coordinator.async_refresh()
     assert _error_entity_ids(hass) == (count_id, problem_id)
     assert coordinator.data.discovery.probe_status["bus_errors"] == "available"
     assert hass.states.get(count_id).state == "0"
@@ -63,7 +63,7 @@ async def test_controller_error_sensors_recover_after_failed_read(
     assert hass.states.get(problem_id).attributes["errors"] == []
 
     api.async_get_bus_errors.return_value = errors[-1:]
-    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    await coordinator.async_refresh()
     assert hass.states.get(count_id).state == "1"
     assert hass.states.get(problem_id).state == STATE_ON
     assert hass.states.get(problem_id).attributes["errors"] == errors[-1:]
@@ -97,7 +97,7 @@ async def test_controller_error_discovery_after_missing_startup_read(
         assert _error_entity_ids(hass) == (None, None)
 
     api.async_get_bus_errors.return_value = []
-    await entry.runtime_data.async_refresh_deferred_discovery(refresh_core=True)
+    await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     count_id, problem_id = _error_entity_ids(hass)
     if existing_entities:
