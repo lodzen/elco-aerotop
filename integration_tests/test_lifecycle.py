@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components import elco_aerotop
@@ -229,6 +230,32 @@ async def test_bsb_failed_core_read_does_not_start_optional_read(hass, bsb_hot_w
     assert coordinator.data is previous
     assert coordinator.last_successful_update == previous.captured_at
     assert hass.states.get(heater).state == "unavailable"
+
+
+async def test_fahrenheit_service_writes_use_controller_celsius(hass, monkeypatch):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    api, _ = fake_gateway(monkeypatch)
+    entry, thermostat, _ = existing_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    heater = er.async_get(hass).async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+    await hass.services.async_call(
+        "climate",
+        "set_preset_mode",
+        {"entity_id": thermostat, "preset_mode": "comfort"},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "climate", "set_temperature", {"entity_id": thermostat, "temperature": 77}, blocking=True
+    )
+    await hass.services.async_call(
+        "water_heater", "set_temperature", {"entity_id": heater, "temperature": 122}, blocking=True
+    )
+    assert api.async_set_zone_temperatures.await_args.kwargs["comfort"] == 25
+    assert api.async_set_dhw.await_args.kwargs["comfort"] == 50
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_existing_bsb_entry_on_real_ha(hass, monkeypatch):

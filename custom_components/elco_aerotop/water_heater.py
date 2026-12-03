@@ -30,7 +30,7 @@ from .entity import ElcoAerotopEntity, async_setup_platform_entities
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
     """Represent ELCO domestic hot water using Home Assistant's native model."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
         super().__init__(coordinator, "domestic_hot_water")
@@ -84,7 +84,7 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         return dhw_mode_for_operation(variable, operation)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the measured DHW storage temperature when its probe is healthy."""
         plant = self.coordinator.data.plant
         if plant.has_dhw_temperature_probe is False or plant.dhw_temperature_error is True:
@@ -92,9 +92,15 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         return plant.dhw_current_temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the normal DHW comfort target."""
         return self.coordinator.data.plant.dhw_target_temperature.value
+
+    if not hasattr(WaterHeaterEntity, "native_temperature_unit"):
+        # Core before 2026.11 reads the original property names.
+        _attr_temperature_unit = _attr_native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def min_temp(self) -> float:

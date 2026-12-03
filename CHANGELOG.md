@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.9
+
+- Migrate the thermostat and domestic hot water entities to Home Assistant's native
+  temperature properties, including the read-only thermostat target in Automatic and
+  Protection. This resolves the temperature API deprecation warnings on Core 2026.11
+  and newer and preserves temperature reporting on earlier Core versions.
+
 ## 0.4.8
 
 - Switch BSB Zone 1 operating modes through controller line 700, preserving the saved

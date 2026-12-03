@@ -36,7 +36,7 @@ from .models import NumericVariable, ZoneState
 class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
     """Represent one ELCO heating zone as a Home Assistant thermostat."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(
         self,
@@ -113,7 +113,7 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         return self._target_variable.step or 0.5
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return a real room reading, never a flow or outdoor substitute."""
         zone = self._zone
         if zone.has_room_sensor is False or zone.room_temperature_error is True:
@@ -121,11 +121,17 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         return zone.room_temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the dial value reported by the controller for the saved mode."""
         if self._is_bsb:
             return self._zone.desired_temperature
         return self._target_variable.value
+
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        # Core before 2026.11 reads the original property names.
+        _attr_temperature_unit = _attr_native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -133,7 +139,10 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         if self._is_bsb and not self.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE:
             # HA normally omits the dial value when its temperature control is read-only.
             attributes[ATTR_TEMPERATURE] = display_temp(
-                self.hass, self.target_temperature, self.temperature_unit, self.precision
+                self.hass,
+                self.native_target_temperature,
+                self._attr_native_temperature_unit,
+                self.precision,
             )
         return attributes
 
