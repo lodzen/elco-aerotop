@@ -125,6 +125,23 @@ The heating and hot-water totals in the example are for a rolling window of
             entity: sensor.elco_example_estimated_spf_previous_calendar_year
 ```
 
+## Add live BSB heat-pump readings
+
+If these sensors appear on your device, add a built-in history graph to compare heat
+output with electrical input over the last day. Replace the example IDs with your own.
+The chart plots samples taken at your integration's configured polling interval.
+
+```yaml
+type: history-graph
+title: Heat pump power
+hours_to_show: 24
+entities:
+  - entity: sensor.elco_example_heat_pump_heat_output
+    name: Heat output
+  - entity: sensor.elco_example_heat_pump_electrical_input_power
+    name: Electrical input
+```
+
 ## Add BSB maintenance and annual history
 
 Add the section below if the device supplies these diagnostics. Open the annual performance

@@ -231,6 +231,16 @@ def bsb_point_available(point: Any) -> bool:
     return True
 
 
+def bsb_live_number(point: Any) -> float | None:
+    """Read the portal's engineering value, honoring text and out-of-service markers."""
+    if not bsb_point_available(point) or point.get("enumOptions") or point.get("fields"):
+        return None
+    value = point.get("valueAsString")
+    if value in ("", None):
+        value = point.get("valueAsNumber")
+    return _number(value)
+
+
 @dataclass(frozen=True, slots=True)
 class Option:
     """A selectable numeric Remocon option."""
@@ -837,6 +847,7 @@ class ReadOnlyDiscovery:
     bsb_boiler_data: Any = None
     bus_errors: list[Any] | None = None
     bsb_points: dict[str, Any] = field(default_factory=dict)
+    bsb_live_points: dict[str, Any] = field(default_factory=dict)
     bsb_plant_data: dict[str, Any] = field(default_factory=dict)
     menu_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     bus_devices: list[dict[str, Any]] = field(default_factory=list)

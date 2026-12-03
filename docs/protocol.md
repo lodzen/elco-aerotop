@@ -87,6 +87,26 @@ The BSB time-program request uses program IDs 1–6 for heating zones, 7 for DHW
 program, and 9–14 for cooling zones. Heating/cooling requests select the matching zone block; DHW
 selects the plant block. The similarly named mobile `timeProgs` route is not used for BSB plants.
 
+BSB generator diagnostics use one isolated read of five internal addresses. The audited
+registers in the [BSB-LAN v2.2.3 catalogue](https://github.com/fredlcore/BSB-LAN/blob/08a8b1237efdef10fe51ac42848334852a5bac71/BSB_LAN/BSB_LAN_custom_defs.h.default)
+use the same address encoding seen in existing Remocon mappings for 700, 710, 8410,
+8412 and 8430. The portal uses the group byte and the two register bytes of the BSB
+command. For example, `0x593D052D` on line 8412 corresponds to `0x59052D` (5834029).
+
+| Line | BSB register | Remocon address |
+|---|---|---|
+| 8395 | `0x053D19D8` | 334296 |
+| 8396 | `0x053D19DA` | 334298 |
+| 8397 | `0x053D19D9` | 334297 |
+| 8398 | `0x053D19DB` | 334299 |
+| 8460 | `0x053D130F` | 332559 |
+
+These are read candidates. The [AQUATOP S portal report](https://github.com/thomasgregg/elco-aerotop/issues/9)
+confirms the displayed lines and units. It showed four measurements and dashes for
+8398. A side-by-side check of the released sensors on that gateway is still pending.
+Read Remocon's engineering values directly, without applying a raw bus scaling factor.
+No live power or flow address is included in the writable allowlist.
+
 Annual energy history is also a BSB menu family, not the cloud metering response. Ten verified
 fixed-date slots are read as ten isolated eight-address requests. Each slot has a record date, yearly
 performance factor, delivered heating/DHW/cooling energy, and input heating/DHW/cooling energy.

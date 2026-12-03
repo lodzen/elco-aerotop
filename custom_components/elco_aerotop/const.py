@@ -154,6 +154,15 @@ BSB_ENTITY_ADDRESSES: Final = {
     "cooling_2_flow_temperature": "6949497",
     "cooling_2_flow_setpoint": "6949405",
 }
+# RVS generator diagnostics. See docs/protocol.md for line and address provenance.
+BSB_LIVE_POINTS: Final = {
+    "heat_pump_heat_output": "334296",  # 8395
+    "heat_pump_evaporator_heat_absorption": "334298",  # 8396
+    "heat_pump_electrical_input_power": "334297",  # 8397
+    "heat_pump_instantaneous_cop": "334299",  # 8398
+    "heat_pump_water_flow_rate": "332559",  # 8460
+}
+
 BSB_DISCOVERY_ADDRESSES: Final = (
     *BSB_ENTITY_ADDRESSES.values(),
     *BSB_ENERGY_HISTORY_ADDRESS_LIST,

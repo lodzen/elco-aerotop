@@ -65,6 +65,7 @@ Available controls and readings depend on the features reported by each gateway.
 | **Holidays** | View holidays in a read-only zone calendar. Start, extend, or cancel the current holiday. Zone 1 offers Reduced or Frost protection. | Enter plant-wide start and end dates. Use the Holiday switch to submit or cancel the period. |
 | **Heating configuration** | Frost-protection temperature, heating-curve slope, and summer/winter limit. | Heating and cooling flow temperatures and offsets, plus automatic thermoregulation. |
 | **Quiet mode and hot-water boost** | — | Dedicated on/off switches. |
+| **Live generator readings** | Heat output, evaporator heat absorption and electrical input (kW), instantaneous COP, and water flow (L/min) when supplied. | See EM20 status and energy history below. |
 | **EM20 heat-pump status** | — | With an EM20 energy manager, shows heat-pump mode (including sampled defrost), electric backup heater status, heat-pump flow and outside air temperatures, and a fallback for heating-circuit flow temperature. |
 | **Energy history** | Optional annual history for energy used and delivered, cooling, and performance factor. | Heating, hot-water, and cooling consumption for four periods, plus an estimated seasonal performance factor (SPF) for the previous calendar year when Remocon provides complete metering data. |
 | **Weekly programs** | Read-only schedule data in diagnostics. | Read-only schedule data in diagnostics. |
@@ -324,7 +325,13 @@ that was active before the holiday.
 
 The BSB thermostat shows the desired room temperature reported by Remocon. It can differ
 from the saved Comfort or Reduced setpoint. In Automatic and Protection the dial is
-read-only. Use the separate temperature number entities to edit the saved setpoints.
+read-only. Home Assistant can show **Auto** in the center of the dial while the
+**Zone 1 desired temperature** sensor shows the schedule's active target. Use the
+separate temperature number entities to edit the saved setpoints.
+
+Home Assistant displays the thermostat and hot-water temperatures in your configured
+unit. The integration uses Core's native temperature API where available and exchanges
+setpoints with Remocon in °C.
 
 The thermostat exposes `cool` when BSB reports cooling active or Galevo selects **Cooling**
 or **Cooling Only** as its plant mode. Use the Galevo plant-mode select to change the plant season.
@@ -344,7 +351,10 @@ off-season comfort controls keep their IDs and appear as unavailable.
 - On Galevo with EM20, the status sensors refresh after each regular core update. Missing or
   unreadable status readings become unavailable. The heating-circuit flow sensor can still use
   the primary reading when it is valid.
-- Schedules, maintenance, monitoring, BSB diagnostics, and energy history refresh in a deferred
+- On BSB heat pumps, a separate read checks the five generator measurements. Once the gateway
+  supplies a usable value, this batch runs after regular polls. Each sensor appears on its
+  first valid reading. See [live generator readings](docs/entities.md#bsb-live-generator-readings).
+- Schedules, maintenance, monitoring, other BSB diagnostics, and energy history refresh in a deferred
   background cycle approximately every 60 minutes, independently of the selected normal polling
   interval. Their first deferred refresh starts after the first successful core snapshot, including
   when that snapshot follows a failed poll.

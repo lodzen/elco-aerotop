@@ -121,7 +121,10 @@ cooling targets. The plant-mode select changes the Galevo plant season.
 
 The BSB thermostat and desired-temperature sensor both show the controller's desired room
 temperature. In Comfort and Reduced, the thermostat edits the corresponding seasonal
-setpoint. In Automatic and Protection, use the separate number entities to edit stored setpoints.
+setpoint. In Automatic and Protection, the target is read-only. Home Assistant's built-in
+thermostat dialog can show the mode (for example **Auto**) in the center. Read **Zone 1
+desired temperature** to see the active target in °C or °F. The smaller **Heating** label
+shows current activity. Use the separate number entities to edit stored setpoints.
 The Galevo thermostat shows the stored comfort setpoint for the selected season. When the
 Galevo plant mode is missing, the thermostat hides the seasonal target and temperature adjustment.
 Both comfort and reduced values must be present before a zone temperature can be changed.
@@ -129,6 +132,11 @@ The desired-temperature sensor can differ from a stored setpoint during schedule
 Current temperature comes only from the zone's real room probe. Outdoor, flow, and desired
 temperatures are not substituted because they have different physical meanings. Heating/cooling/
 idle activity appears only when Remocon supplies the activity flags.
+
+An AQUATOP S owner verified that Eco showed 16 °C on both the Remocon dial and the HA
+thermostat and desired-temperature sensor. Switching Eco → Comfort → Eco changed line
+700 while preserving the stored Comfort, Reduced, and frost-protection setpoints.
+[Field report](https://github.com/thomasgregg/elco-aerotop/issues/9#issuecomment-7384498991)
 
 ### Domestic-hot-water mapping
 
@@ -232,6 +240,25 @@ These appear under Sensors and are enabled by default.
 
 Temperature and pressure entities use measurement state classes. A BSB communication or
 out-of-service flag makes only the affected entity unavailable.
+
+## BSB live generator readings
+
+The following read-only measurement sensors are created individually when the heat pump
+first supplies a usable reading. Each ID below is the suffix of `sensor.<device>_`.
+
+| Remocon line | Entity ID suffix | Unit |
+|---|---|---|
+| 8395 | `heat_pump_heat_output` | kW |
+| 8396 | `heat_pump_evaporator_heat_absorption` | kW |
+| 8397 | `heat_pump_electrical_input_power` | kW |
+| 8398 | `heat_pump_instantaneous_cop` | dimensionless |
+| 8460 | `heat_pump_water_flow_rate` | L/min |
+
+A valid zero is a reading. A missing point, dashes, an error, or an out-of-service flag
+makes a previously discovered sensor unavailable until it recovers. COP appears only when
+the controller supplies it. Line 3116 is a separate accumulated factor, and line 3120
+belongs to the annual history. The integration does not use either to fill gaps in 8398.
+The three power sensors report kW at the sampling time. Energy totals are measured in kWh.
 
 ## Galevo heat-pump status with EM20
 

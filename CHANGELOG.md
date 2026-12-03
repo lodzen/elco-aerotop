@@ -2,6 +2,15 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.10
+
+- Add read-only BSB heat-pump sensors for heat output, evaporator heat absorption,
+  electrical input power, instantaneous COP, and water flow when Remocon returns
+  usable values. Supported readings refresh after regular polling. Missing or
+  out-of-service values become unavailable independently.
+- Document the difference between current power, accumulated performance, and stored
+  annual records. Add a dashboard example and the AQUATOP S thermostat verification.
+
 ## 0.4.9
 
 - Migrate the thermostat and domestic hot water entities to Home Assistant's native

@@ -33,6 +33,7 @@ from .bsb_controls import (
 from .capabilities import supports_cooling, supports_scheduled_dhw_comfort_write
 from .const import (
     BSB_DISCOVERY_GROUPS,
+    BSB_LIVE_POINTS,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
@@ -54,6 +55,7 @@ from .models import (
     NumericVariable,
     ReadOnlyDiscovery,
     SelectVariable,
+    bsb_live_number,
     controller_system_type,
     galevo_item_available,
     galevo_item_switch_value,
@@ -130,6 +132,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._background_discovery_task: asyncio.Task[None] | None = None
         self._hp_status_task: asyncio.Task[None] | None = None
         self._hp_status_items: dict[str, dict[str, Any]] = {}
+        self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
         self.unloading = False
         self._write_refresh_task: asyncio.Task[Any] | None = None
@@ -627,34 +630,49 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self, menu_items: dict[str, dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:
         """Combine live status with the slower settings catalog."""
-        return {**menu_items, **self._hp_status_items}
+        if self._system_type() == SYSTEM_TYPE_GALEVO:
+            return {**menu_items, **self._hp_status_items}
+        return menu_items
+
+    @property
+    def _live_bsb_points(self) -> dict[str, dict[str, Any]]:
+        return self._hp_status_items if self._system_type() == SYSTEM_TYPE_BSB else {}
 
     async def _async_refresh_hp_status(self) -> None:
-        """Read optional EM20 status after publishing core data."""
+        """Read one optional heat-pump status batch after publishing core data."""
         items: dict[str, dict[str, Any]] = {}
+        is_bsb = self._system_type() == SYSTEM_TYPE_BSB
+        timeout = _BSB_PROBE_TIMEOUT if is_bsb else _HP_STATUS_TIMEOUT
         try:
-            async with asyncio.timeout(_HP_STATUS_TIMEOUT), self._gateway_lock:
+            async with asyncio.timeout(timeout), self._gateway_lock:
                 if (
                     not self.unloading
                     and not self._command_lock.locked()
                     and not self._gateway_backoff()
                 ):
-                    response = await self.api.async_get_menu_items(MENU_ITEM_HP_STATUS_IDS)
-                    items = {
-                        key: response[key]
-                        for item_id in MENU_ITEM_HP_STATUS_IDS
-                        if (key := str(item_id)) in response
-                    }
+                    if is_bsb:
+                        addresses = tuple(BSB_LIVE_POINTS.values())
+                        response = await self.api.async_get_bsb_points(addresses)
+                        items = {key: response[key] for key in addresses if key in response}
+                        if any(bsb_live_number(point) is not None for point in items.values()):
+                            self._bsb_live_supported = True
+                    else:
+                        response = await self.api.async_get_menu_items(MENU_ITEM_HP_STATUS_IDS)
+                        items = {
+                            key: response[key]
+                            for item_id in MENU_ITEM_HP_STATUS_IDS
+                            if (key := str(item_id)) in response
+                        }
         except (ElcoApiError, TimeoutError) as err:
             if isinstance(err, ElcoApiError):
                 self._record_response_backoff(err)
-            _LOGGER.debug("Heat-pump status menu items unreadable: %s", err)
+            _LOGGER.debug("Heat-pump status readings unavailable: %s", err)
 
         self._publish_hp_status(items)
 
     @callback
     def _publish_hp_status(self, items: dict[str, dict[str, Any]]) -> None:
-        """Update the optional EM20 readings on the latest core snapshot."""
+        """Update the optional heat-pump readings on the latest core snapshot."""
         if self.unloading or items == self._hp_status_items:
             return
         self._hp_status_items = items
@@ -662,6 +680,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             return
         discovery = replace(
             self.data.discovery,
+            bsb_live_points=self._live_bsb_points,
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
         )
         self.data = replace(self.data, discovery=discovery)
@@ -677,6 +696,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         discovery = replace(
             discovery,
             system_items=current.discovery.system_items,
+            bsb_live_points=self._live_bsb_points,
             menu_items=self._menu_items_with_hp_status(discovery.menu_items),
         )
         self.data = replace(current, discovery=discovery)
@@ -804,6 +824,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             probe_status=status,
             system_type=system_type,
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
+            bsb_live_points=self._live_bsb_points,
         )
         return replace(data, discovery=discovery)
 
@@ -888,18 +909,24 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if self.unloading:
                 raise UpdateFailed("The integration is unloading")
             if self._hp_status_items and not self.last_update_success:
-                self._hp_status_items.clear()
+                self._hp_status_items = {}
             updated_data = self._core_snapshot(data, system_items or {}, status, system_type)
             self._record_snapshot(updated_data)
             if (
                 not write_refresh
-                and system_type == SYSTEM_TYPE_GALEVO
-                and self._features.get("hasEm20") is True
+                and (
+                    (system_type == SYSTEM_TYPE_GALEVO and self._features.get("hasEm20") is True)
+                    or (
+                        system_type == SYSTEM_TYPE_BSB
+                        and self._features.get("hpSys") is True
+                        and (start_slow_discovery or self._bsb_live_supported)
+                    )
+                )
                 and (self._hp_status_task is None or self._hp_status_task.done())
             ):
                 self._hp_status_task = self.hass.async_create_background_task(
                     self._async_refresh_hp_status(),
-                    f"{DOMAIN} EM20 status",
+                    f"{DOMAIN} heat pump status",
                     eager_start=False,
                 )
             if write_refresh and system_type != SYSTEM_TYPE_GALEVO:

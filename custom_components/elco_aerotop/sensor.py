@@ -9,19 +9,32 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfEnergy, UnitOfPressure, UnitOfTemperature
+from homeassistant.const import (
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfPressure,
+    UnitOfTemperature,
+    UnitOfVolumeFlowRate,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
-from .const import BSB_ENERGY_HISTORY_ADDRESSES, BSB_ENTITY_ADDRESSES, SYSTEM_TYPE_GALEVO
+from .const import (
+    BSB_ENERGY_HISTORY_ADDRESSES,
+    BSB_ENTITY_ADDRESSES,
+    BSB_LIVE_POINTS,
+    SYSTEM_TYPE_BSB,
+    SYSTEM_TYPE_GALEVO,
+)
 from .control_mapping import dhw_operation
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .models import (
     ElcoData,
     NumericVariable,
+    bsb_live_number,
     bsb_point_available,
     bsb_point_date,
     bsb_point_datetime,
@@ -114,6 +127,31 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
         return super().available and (
             self._available_fn(self.coordinator.data) if self._available_fn else True
         )
+
+
+class ElcoBsbLiveSensor(ElcoAerotopEntity, SensorEntity):
+    """One optional read-only generator diagnostic in Remocon engineering units."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: ElcoDataUpdateCoordinator, key: str, address: str) -> None:
+        super().__init__(coordinator, key)
+        self._address = address
+        if key == "heat_pump_water_flow_rate":
+            self._attr_device_class = SensorDeviceClass.VOLUME_FLOW_RATE
+            self._attr_native_unit_of_measurement = UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+        elif key != "heat_pump_instantaneous_cop":
+            self._attr_device_class = SensorDeviceClass.POWER
+            self._attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+        self._attr_suggested_unit_of_measurement = self.native_unit_of_measurement
+
+    @property
+    def native_value(self) -> float | None:
+        return bsb_live_number(self.coordinator.data.discovery.bsb_live_points.get(self._address))
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
 
 
 class ElcoLastSuccessfulUpdateSensor(ElcoAerotopEntity, SensorEntity):
@@ -439,6 +477,12 @@ def _create_entities(
     # circuit parameters, heat-pump temperatures, energy history) have no
     # equivalent on Galevo; register them only on BSB/unknown families.
     bsb_family = data.discovery.system_type != SYSTEM_TYPE_GALEVO
+
+    if data.discovery.system_type == SYSTEM_TYPE_BSB and features.get("hpSys") is True:
+        for key, address in BSB_LIVE_POINTS.items():
+            live_sensor = ElcoBsbLiveSensor(coordinator, key, address)
+            if live_sensor.native_value is not None or live_sensor.has_registry_entry("sensor"):
+                entities.append(live_sensor)
 
     metadata_specs = (
         ("gateway_serial", "gwSerial"),

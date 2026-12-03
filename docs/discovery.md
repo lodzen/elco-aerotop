@@ -20,6 +20,14 @@ paths and value types in `response_schema`.
 | Energy | Cloud metering and ten fixed annual records when returned | Heating, hot-water, and cooling consumption series, plus the previous-year estimate from supported web metering |
 | Extra datapoints | Isolated, allowlisted groups for heating-circuit settings, line 7000 messages, and heat-pump data | Returned mobile fields and feature-selected menu items |
 
+BSB heat pumps (`systemType: 5`, `hpSys: true`) probe the five generator measurements
+as one read-only batch after the core snapshot. Until one reading is usable, the
+integration retries on the slow discovery cycle (about hourly). After the first usable
+sample it checks the batch after each regular poll. It skips command refreshes and
+honors gateway backoff. Inspect `data.discovery.bsb_live_points` in diagnostics for the
+most recent batch. A partial response replaces the previous batch, so omitted readings
+cannot keep stale values alive.
+
 Galevo plants with `data.discovery.features.hasEm20: true` also read a five-item status
 batch after regular core polling. Returned items appear in `data.discovery.menu_items`
 alongside the slower settings catalog. Check keys `337`, `340`, `341`, `348`, and `349`.
