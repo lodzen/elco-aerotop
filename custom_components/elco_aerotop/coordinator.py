@@ -7,8 +7,8 @@ import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import replace
-from datetime import date, datetime, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
@@ -33,6 +33,7 @@ from .bsb_controls import (
 from .capabilities import supports_cooling, supports_scheduled_dhw_comfort_write
 from .const import (
     BSB_DISCOVERY_GROUPS,
+    BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
@@ -63,6 +64,9 @@ from .models import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from .operating_trial import OperatingTrial
 
 _SLOW_DISCOVERY_INTERVAL_SECONDS = 3600
 _OPTIONAL_PROBE_TIMEOUT = 65
@@ -132,9 +136,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._background_discovery_task: asyncio.Task[None] | None = None
         self._hp_status_task: asyncio.Task[None] | None = None
         self._hp_status_items: dict[str, dict[str, Any]] = {}
+        self._pending_zone_lines: set[str] = set()
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
         self.unloading = False
+        self.operating_trial: OperatingTrial | None = None
         self._write_refresh_task: asyncio.Task[Any] | None = None
         self._transient_failure_count = 0
         self._optional_transient_failures = 0
@@ -243,6 +249,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         ):
             programs.append("Dhw")
         return programs, has_cooling
+
+    @property
+    def configured_interval_seconds(self) -> int:
+        return self._scan_interval
 
     def _menu_item_ids(self) -> tuple[int, ...]:
         """Return documented diagnostic IDs relevant to advertised capabilities."""
@@ -651,6 +661,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     def _live_bsb_points(self) -> dict[str, dict[str, Any]]:
         return self._hp_status_items if self._system_type() == SYSTEM_TYPE_BSB else {}
 
+    async def _async_poll_heat_pump(self, read_live: bool) -> None:
+        if read_live:
+            await self._async_refresh_hp_status()
+        if self.operating_trial is not None and self._system_type() == SYSTEM_TYPE_BSB:
+            await self.operating_trial.async_sample(datetime.now(UTC))
+
     async def _async_refresh_hp_status(self) -> None:
         """Read one optional heat-pump status batch after publishing core data."""
         items: dict[str, dict[str, Any]] = {}
@@ -754,6 +770,31 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if self.unloading or self.data is not snapshot or self._gateway_backoff():
                 return
             status = dict(snapshot.discovery.probe_status)
+            for line in sorted(self._pending_zone_lines):
+                address = BSB_ENTITY_ADDRESSES[line]
+                points = await self._async_optional_probe(
+                    f"bsb_readback:{line}",
+                    self.api.async_get_bsb_points((address,)),
+                    status,
+                    timeout_seconds=_BSB_PROBE_TIMEOUT,
+                )
+                if self.unloading or self.data is not snapshot:
+                    return
+                point = points.get(address) if isinstance(points, dict) else None
+                self._store_bsb_points({address: point})
+                self._pending_zone_lines.discard(line)
+                snapshot = replace(
+                    snapshot,
+                    discovery=replace(
+                        snapshot.discovery,
+                        bsb_points=self._slow_discovery.bsb_points,
+                        probe_status=dict(status),
+                    ),
+                )
+                self.data = snapshot
+                self.async_update_listeners()
+                if self._gateway_backoff():
+                    return
             system_items = await self._async_optional_probe(
                 "system_items",
                 self.api.async_get_system_items(
@@ -802,6 +843,34 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             with suppress(asyncio.CancelledError):
                 await task
         await self._async_cancel_deferred_discovery()
+
+    async def async_read_operating_points(self) -> tuple[dict[str, Any], dict[str, str]]:
+        """Read each trial point independently, yielding priority to normal gateway work."""
+        from .operating_trial import DHW_ADDRESS, STATUS_ADDRESS
+
+        points: dict[str, Any] = {}
+        outcomes: dict[str, str] = {}
+        for line, address in (("8006", STATUS_ADDRESS), ("8820", DHW_ADDRESS)):
+            if self.unloading or self._gateway_backoff() or not self.last_update_success:
+                outcomes[line] = "deferred"
+                continue
+            if self._command_lock.locked():
+                outcomes[line] = "busy"
+                continue
+            try:
+                async with self._gateway_lock, asyncio.timeout(_BSB_PROBE_TIMEOUT):
+                    if self.unloading or self._gateway_backoff():
+                        outcomes[line] = "deferred"
+                        continue
+                    response = await self.api.async_get_bsb_points((address,))
+                if address in response:
+                    points[address] = response[address]
+                outcomes[line] = "ok" if address in response else "gap"
+            except (ElcoApiError, TimeoutError) as err:
+                if isinstance(err, ElcoApiError):
+                    self._record_response_backoff(err)
+                outcomes[line] = type(err).__name__
+        return points, outcomes
 
     def _record_gateway_backoff(self, delay: float) -> None:
         self._gateway_retry_not_before = max(
@@ -948,13 +1017,19 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     or (
                         system_type == SYSTEM_TYPE_BSB
                         and self._features.get("hpSys") is True
-                        and (start_slow_discovery or self._bsb_live_supported)
+                        and (
+                            self.operating_trial or start_slow_discovery or self._bsb_live_supported
+                        )
                     )
                 )
                 and (self._hp_status_task is None or self._hp_status_task.done())
             ):
                 self._hp_status_task = self.hass.async_create_background_task(
-                    self._async_refresh_hp_status(),
+                    self._async_poll_heat_pump(
+                        system_type == SYSTEM_TYPE_GALEVO
+                        or start_slow_discovery
+                        or self._bsb_live_supported
+                    ),
                     f"{DOMAIN} heat pump status",
                     eager_start=False,
                 )
@@ -1323,6 +1398,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         ),
                         verify_success=galevo,
                     )
+                if (
+                    write_failure is None
+                    and not cooling
+                    and zone_number == 1
+                    and self._system_type() == SYSTEM_TYPE_BSB
+                ):
+                    self._pending_zone_lines.add("710" if kind == "comfort" else "712")
                 await self._async_refresh_after_write()
                 if write_failure is not None:
                     raise write_failure
@@ -1696,6 +1778,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         description=f"Heating zone {zone_number} mode change",
                         verify_success=True,
                     )
+                if (
+                    write_failure is None
+                    and zone_number == 1
+                    and self._system_type() == SYSTEM_TYPE_BSB
+                ):
+                    self._pending_zone_lines.add("700")
                 await self._async_refresh_after_write()
                 if write_failure is not None:
                     raise write_failure

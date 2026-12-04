@@ -20,6 +20,7 @@ from .const import (
 )
 from .coordinator import ElcoDataUpdateCoordinator
 from .gateway_migration import async_migrate_entry as async_migrate_entry
+from .operating_trial import OperatingTrial, trial_store
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -44,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         api,
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
     )
+    coordinator.operating_trial = OperatingTrial(coordinator, entry.entry_id)
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     # Platform discovery listeners keep polling alive before entities exist.
@@ -81,3 +83,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator.unloading = False
         await coordinator.async_request_refresh()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the field-trial records belonging to a deleted entry."""
+    await trial_store(hass, entry.entry_id).async_remove()
