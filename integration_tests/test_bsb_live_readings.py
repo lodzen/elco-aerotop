@@ -54,6 +54,7 @@ async def test_live_measurements_partial_data_failure_and_recovery(hass, monkeyp
     samples["334299"] = {"valueAsString": "3,7"}
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
+    assert "334296" not in coordinator.data.discovery.bsb_live_points
     assert hass.states.get(output_id).state == "unavailable"
     cop_id = entity_id(hass, cop_key)
     assert float(hass.states.get(cop_id).state) == 3.7
@@ -64,7 +65,7 @@ async def test_live_measurements_partial_data_failure_and_recovery(hass, monkeyp
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.last_update_success
-    assert hass.states.get(cop_id).state == "unavailable"
+    assert float(hass.states.get(cop_id).state) == 3.7
     samples["334296"] = {"valueAsNumber": 0}
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -79,7 +80,7 @@ async def test_live_measurements_partial_data_failure_and_recovery(hass, monkeyp
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.last_update_success
-    assert hass.states.get(output_id).state == "unavailable"
+    assert float(hass.states.get(output_id).state) == 0
     assert 175 < coordinator._gateway_backoff() <= 180
 
 

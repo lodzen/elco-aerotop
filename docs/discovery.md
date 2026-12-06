@@ -26,14 +26,15 @@ integration retries on the slow discovery cycle (about hourly). After the first 
 sample it checks the batch after each regular poll. It skips command refreshes and
 honors gateway backoff. Inspect `data.discovery.bsb_live_points` in diagnostics for the
 most recent batch. A partial response replaces the previous batch, so omitted readings
-cannot keep stale values alive.
+cannot keep stale values alive. A failed or timed-out batch request keeps the previous
+readings.
 
 Galevo plants with `data.discovery.features.hasEm20: true` also read a five-item status
 batch after regular core polling. Returned items appear in `data.discovery.menu_items`
 alongside the slower settings catalog. Check keys `337`, `340`, `341`, `348`, and `349`.
-A missing key means the item was omitted or the status read did not complete. A returned
-item can still be marked unavailable or hold a value the integration cannot use.
-See the [EM20 protocol notes](protocol.md#optional-read-only-discovery).
+A missing key means the item was omitted from a successful response; an incomplete request
+keeps the previous batch instead. A returned item can still be marked unavailable or hold a
+value the integration cannot use. See the [EM20 protocol notes](protocol.md#optional-read-only-discovery).
 
 Slow controller-backed families run after the first valid core snapshot, including after
 recovery from a failed first poll. A pending entry can export redacted diagnostics.

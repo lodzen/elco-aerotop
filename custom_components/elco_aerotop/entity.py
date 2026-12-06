@@ -65,10 +65,9 @@ class ElcoAerotopEntity(CoordinatorEntity[ElcoDataUpdateCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Require a successful coordinator update for this entity's scope."""
-        return super().available and self._elco_zone_number not in (
-            self.coordinator.data.unavailable_zones
-        )
+        """Keep the last complete snapshot visible during later update failures."""
+        data = self.coordinator.data
+        return data is not None and self._elco_zone_number not in data.unavailable_zones
 
     @property
     def suggested_object_id(self) -> str:

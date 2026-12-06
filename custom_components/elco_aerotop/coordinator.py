@@ -653,7 +653,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
     async def _async_refresh_hp_status(self) -> None:
         """Read one optional heat-pump status batch after publishing core data."""
-        items: dict[str, dict[str, Any]] = {}
+        items: dict[str, dict[str, Any]] | None = None
         is_bsb = self._system_type() == SYSTEM_TYPE_BSB
         timeout = _BSB_PROBE_TIMEOUT if is_bsb else _HP_STATUS_TIMEOUT
         try:
@@ -681,7 +681,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._record_response_backoff(err)
             _LOGGER.debug("Heat-pump status readings unavailable: %s", err)
 
-        self._publish_hp_status(items)
+        if items is not None:
+            self._publish_hp_status(items)
 
     @callback
     def _publish_hp_status(self, items: dict[str, dict[str, Any]]) -> None:
@@ -786,7 +787,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             self._background_discovery_task = None
         if self._hp_status_task in tasks:
             self._hp_status_task = None
-            self._publish_hp_status({})
 
     def cancel_deferred_discovery(self) -> None:
         """Cancel entry-owned discovery during unload."""
@@ -937,8 +937,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
             if self.unloading:
                 raise UpdateFailed("The integration is unloading")
-            if self._hp_status_items and not self.last_update_success:
-                self._hp_status_items = {}
             updated_data = self._core_snapshot(data, system_items or {}, status, system_type)
             self._record_snapshot(updated_data)
             if (

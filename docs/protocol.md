@@ -130,18 +130,19 @@ The mobile app names these items with the `ForEm20` suffix.
 | Item | Reading | Accepted values |
 | --- | --- | --- |
 | 337 | Heating circuit backup heater | `0` off, `1` on |
-| 340 | Heat pump mode | `0` off, `1` standby, `2` cooling, `3` heating, `9` or `17` defrost |
+| 340 | Heat pump mode | `0` off, `1` standby, `2` cooling, `3` heating, `4`/`5` booster heating/cooling, `6`/`7` rating heating/cooling, `8` freeze protection, `9` or `17` defrost, `10` high-temperature protection, `11` timeguard, `12`/`13` system or hard-system fail, `14` pump down, `15` soft fail, `16` rating fan-only, `18`/`19` cascade heating/cooling |
 | 341 | Outside air temperature measured at the heat pump | Finite temperature in °C |
 | 348 | Heat pump flow temperature | Finite temperature in °C |
 | 349 | Heating circuit flow temperature | Finite temperature in °C. Used when `ChFlowTemp` is missing or invalid. |
 
 The batch runs after core polling, with a five-second limit that includes waiting for gateway
-access. User commands cancel pending status reads before accessing the gateway. Failed reads
-clear the entire batch. Partial responses make missing readings unavailable. Unrecognized
-enum values and readings marked invalid or out of service are unavailable. Rate-limit
-responses use the coordinator's gateway backoff. A Galevo gateway can omit an inapplicable
-ID, return an empty response, or reject the batch with HTTP 500. The batch uses the fixed
-catalog above and the normal polling interval.
+access. User commands cancel pending status reads before accessing the gateway. Failed,
+timed-out, rate-limited, or cancelled reads keep the previous batch. A successful partial or
+empty response replaces it, so omitted readings become unavailable. Unrecognized enum values
+and readings marked invalid or out of service are unavailable. Rate-limit responses use the
+coordinator's gateway backoff. A Galevo gateway can omit an inapplicable ID, return an empty
+response, or reject the batch with HTTP 500. The batch uses the fixed catalog above and the
+normal polling interval.
 
 `menuItems` belongs to the Galevo controller family. When `Features` reports `systemType: 5` (BSB),
 the integration skips that family and records `unsupported:bsb_system`; BSB discovery continues

@@ -214,10 +214,11 @@ async def test_bsb_new_write_cancels_old_optional_read_and_unload_cancels_the_ne
     assert api.async_set_dhw.await_count == 2
 
 
-async def test_bsb_failed_core_read_does_not_start_optional_read(hass, bsb_hot_water):
+async def test_bsb_failed_core_read_keeps_last_state_and_skips_optional_read(hass, bsb_hot_water):
     api, entry, heater = bsb_hot_water
     coordinator = entry.runtime_data
     previous = coordinator.data
+    state_before = hass.states.get(heater).state
     api.async_get_data.side_effect = [
         previous,
         ElcoConnectionError("core refresh failed", timed_out=True),
@@ -229,7 +230,8 @@ async def test_bsb_failed_core_read_does_not_start_optional_read(hass, bsb_hot_w
     api.async_get_system_items.assert_not_awaited()
     assert coordinator.data is previous
     assert coordinator.last_successful_update == previous.captured_at
-    assert hass.states.get(heater).state == "unavailable"
+    assert not coordinator.last_update_success
+    assert hass.states.get(heater).state == state_before
 
 
 async def test_fahrenheit_service_writes_use_controller_celsius(hass, monkeypatch):

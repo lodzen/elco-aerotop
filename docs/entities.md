@@ -38,6 +38,11 @@ A **disabled** entity exists in the entity registry but is not loaded until enab
 **unavailable** entity is loaded but currently lacks the required reading or conditions. A
 temporarily unavailable entity can recover on a later poll under the same ID.
 
+After the first complete snapshot, a failed core cloud poll does not withdraw all loaded
+entities. They keep the last complete values while the coordinator retries; use **Last
+successful update** to check their age. Source-specific missing, invalid, or out-of-service
+readings can still mark only the affected entities unavailable.
+
 ## Testing status and how to help
 
 Automated tests cover BSB and Galevo, including running both in one Home Assistant instance.
@@ -269,7 +274,7 @@ reading first appears.
 
 | Sensor | Default entity ID for new entities | Reading |
 | --- | --- | --- |
-| Heat pump mode | `sensor.<device>_heat_pump_mode` | `off`, `standby`, `cooling`, `heating`, or `defrost` |
+| Heat pump mode | `sensor.<device>_heat_pump_mode` | `off`, `standby`, `cooling`, `heating`, `defrost`, or a booster/protection/fault/cascade mode from the [EM20 value list](protocol.md#optional-read-only-discovery) |
 | Heating circuit backup heater | `sensor.<device>_ch_backup_resistance` | `off` or `on` |
 | Heat pump flow temperature | `sensor.<device>_heat_pump_flow_temperature` | Measured water flow temperature at the heat pump, in °C |
 | Heat pump outside air temperature | `sensor.<device>_heat_pump_outside_air_temperature` | Outdoor temperature measured at the heat pump, in °C |
@@ -280,14 +285,15 @@ heating-circuit flow sensor uses the same entity ID when its source changes. A m
 EM20 reading leaves that sensor usable if `ChFlowTemp` is still valid.
 
 EM20 readings arrive after each regular core update. Missing, invalid, or unrecognized
-readings make the affected registered sensor unavailable until a usable reading returns.
-A failed EM20 request clears all five EM20 values. The rest of the core snapshot can
-still be used. If the service asks for a retry delay, the coordinator applies the gateway's
-normal backoff.
+readings in a successful response make the affected registered sensor unavailable until a
+usable reading returns. A failed, timed-out, rate-limited, or cancelled EM20 request keeps
+the previous values. The rest of the core snapshot can still be used. If the service asks
+for a retry delay, the coordinator applies the gateway's normal backoff.
 
 Home Assistant translates the displayed mode, including **Defrost** or **Abtauen**.
-Use the raw state `defrost` in an automation. The state describes the last sample,
-and a full defrost cycle can occur between polls at the default one-hour interval.
+Use raw states such as `defrost` or `booster_heating` in an automation. `booster_heating`
+can coincide with an active heating-circuit backup heater. The state describes the last
+sample, and a full defrost cycle can occur between polls at the default one-hour interval.
 
 If the sensors never appear, check whether the gateway is Galevo and reports
 `hasEm20: true` in [redacted diagnostics](discovery.md#captured-data). The gateway may
@@ -487,11 +493,11 @@ windowed consumption reading in kWh.
 **Estimated SPF – previous calendar year** divides the total heat produced for space heating
 and domestic hot water by the total electricity used for those same services over January
 through December of the prior year. For example, 9,000 kWh of heat and 3,000 kWh of electricity
-give an estimated SPF of 3.00. The ratio combines the kWh totals across all months and uses.
+give an estimated SPF of 3.0. The ratio combines the kWh totals across all months and uses.
 Its `year` attribute shows the year represented by the value. The calculation excludes cooling.
 New entities use `sensor.<device>_estimated_spf_previous_calendar_year`. In German, the
-sensor is named **Geschätzte Jahresarbeitszahl – Vorjahr**. Home Assistant displays two
-decimals by default. Templates and automations can still read the full calculated value.
+sensor is named **Geschätzte Jahresarbeitszahl – Vorjahr**. Home Assistant displays one
+decimal by default. Templates and automations can still read the full calculated value.
 
 The source is the unrounded **Energy produced** and **Electricity** data from Remocon web
 metering. These figures are Remocon estimates. Any supplemental consumption is reflected to

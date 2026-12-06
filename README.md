@@ -90,7 +90,9 @@ Set up the integration in Home Assistant. Sign in and select one gateway per set
 Repeat the flow for any additional gateway, using the same Remocon account or different
 accounts. Each gateway has its own session, entities, and polling. Existing BSB entries
 upgrade in place. After restart, entities become available after the first valid snapshot,
-which the integration fetches in the background.
+which the integration fetches in the background. Later transient cloud failures keep the
+last complete values visible; the diagnostic **Last successful update** timestamp shows
+their age.
 
 ## Entities
 
@@ -380,6 +382,8 @@ off-season comfort controls keep their IDs and appear as unavailable.
   reports for that entity.
 - Authentication expiry triggers one controlled login and request replay. Rejected credentials
   or a second authentication rejection start Home Assistant's reauthentication flow.
+- After the first complete snapshot, a failed core poll keeps existing entities available with
+  their last values. **Last successful update** shows the age of that snapshot.
 - During Galevo polling, fresh plant readings and healthy zones remain available if an individual
   zone read fails. Home Assistant marks the failed zone's entities unavailable and restores them
   under their existing IDs when a later poll succeeds. **Last successful update** records the last

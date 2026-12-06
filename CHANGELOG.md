@@ -2,6 +2,14 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.12
+
+- Keep the last complete entity values available during transient cloud polling failures and
+  retain EM20/BSB heat-pump readings when their optional batch request cannot complete.
+- Map all currently reported EM20 heat-pump operating modes, including booster heating/cooling,
+  so the mode sensor remains available while backup heating is active.
+- Display the estimated previous-year SPF with one decimal by default.
+
 ## 0.4.11
 
 - Refresh plant warnings, gateway connectivity and controller errors on scheduled polls and

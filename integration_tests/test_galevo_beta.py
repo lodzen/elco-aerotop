@@ -115,6 +115,9 @@ async def test_jaz_waits_for_complete_data_without_delaying_existing_sensors(has
     )
     assert float(state.state) == pytest.approx(1320 / 420, abs=0.005)
     assert state.attributes["year"] == 2025
+    assert (
+        er.async_get(hass).async_get(entity).options["sensor"]["suggested_display_precision"] == 1
+    )
     assert api.async_get_metering.await_args.kwargs["retry_auth"] is True
 
 
@@ -914,7 +917,7 @@ async def test_partial_first_poll_discovers_failed_zone_only_after_recovery(hass
 
 
 @pytest.mark.parametrize("scope", ["plant", "zone-rate-limit"])
-async def test_unusable_plant_or_zone_rate_limit_still_fails_full_poll(
+async def test_unusable_plant_or_zone_rate_limit_fails_poll_but_keeps_state(
     hass, galevo_zone_poll, scope
 ):
     _, entry, client, items, zone_errors = galevo_zone_poll
@@ -937,7 +940,7 @@ async def test_unusable_plant_or_zone_rate_limit_still_fails_full_poll(
     assert not coordinator.last_update_success
     assert coordinator.data is old_data
     assert coordinator.last_successful_update == old_data.captured_at
-    assert hass.states.get(heater).state == "unavailable"
+    assert hass.states.get(heater).state == "heat_pump"
     if scope == "plant":
         client.async_get_galevo_zone.assert_not_awaited()
         assert coordinator.last_exception.retry_after == 60

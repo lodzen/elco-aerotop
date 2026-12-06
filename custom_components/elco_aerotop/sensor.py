@@ -47,8 +47,22 @@ _EM20_MODE_STATES = {
     1: "standby",
     2: "cooling",
     3: "heating",
+    4: "booster_heating",
+    5: "booster_cooling",
+    6: "rating_heating_mode",
+    7: "rating_cooling_mode",
+    8: "freeze_protection",
     9: "defrost",
+    10: "high_temperature_protection",
+    11: "timeguard",
+    12: "system_fail",
+    13: "hard_system_fail",
+    14: "pump_down",
+    15: "soft_fail_mode",
+    16: "rating_only_fan",
     17: "defrost",
+    18: "cascade_heating",
+    19: "cascade_cooling",
 }
 _EM20_BACKUP_HEAT_STATES = {0: "off", 1: "on"}
 
@@ -184,7 +198,7 @@ class ElcoLastSuccessfulUpdateSensor(ElcoAerotopEntity, SensorEntity):
 class ElcoGalevoEstimatedJazSensor(ElcoAerotopEntity, SensorEntity):
     """Estimated yearly performance for space heating and hot water."""
 
-    _attr_suggested_display_precision = 2
+    _attr_suggested_display_precision = 1
 
     def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
         super().__init__(coordinator, "galevo_estimated_jaz")

@@ -72,19 +72,21 @@ async def test_em20_status_sensors_survive_deferred_discovery(hass, em20_fixture
     ):
         assert _state(hass, key).state == expected
 
-    assert _state(hass, "heat_pump_mode").attributes["options"].count("defrost") == 1
+    options = _state(hass, "heat_pump_mode").attributes["options"]
+    assert options.count("defrost") == 1
+    assert "booster_heating" in options
 
-    for raw in (9, 17):
-        status_items["340"] = {"value": raw, "options": {str(raw): "Abtauen"}}
+    for raw, expected in ((4, "booster_heating"), (9, "defrost"), (17, "defrost")):
+        status_items["340"] = {"value": raw, "options": {str(raw): "Mode"}}
         await _refresh(hass, coordinator)
-        assert _state(hass, "heat_pump_mode").state == "defrost"
+        assert _state(hass, "heat_pump_mode").state == expected
 
     status_reads = [
         call
         for call in api.async_get_menu_items.await_args_list
         if call.args == (MENU_ITEM_HP_STATUS_IDS,)
     ]
-    assert len(status_reads) == 3
+    assert len(status_reads) == 4
     await coordinator.async_refresh_deferred_discovery()
     await hass.async_block_till_done()
     assert _state(hass, "heat_pump_mode").state == "defrost"
@@ -128,7 +130,7 @@ async def test_em20_flow_switches_sources_using_one_entity(hass, em20_fixture, p
     await _refresh(hass, coordinator)
     assert float(_state(hass, key).state) == 31.5
 
-    del status_items["349"]
+    status_items["349"] = {"value": 31.5, "invalid": True}
     await _refresh(hass, coordinator)
     assert _state(hass, key).state == STATE_UNAVAILABLE
 
@@ -151,7 +153,7 @@ async def test_invalid_em20_fields_do_not_publish_bogus_readings(hass, em20_fixt
     assert float(_state(hass, "heat_pump_outside_air_temperature").state) == -2.0
 
 
-async def test_em20_partial_and_failed_reads_clear_only_affected_status(hass, em20_fixture):
+async def test_em20_partial_reads_clear_but_failed_reads_retain_status(hass, em20_fixture):
     api, entry, _, status_items = em20_fixture
     coordinator = await _setup(hass, entry)
     read = api.async_get_menu_items.side_effect
@@ -172,18 +174,18 @@ async def test_em20_partial_and_failed_reads_clear_only_affected_status(hass, em
     await _refresh(hass, coordinator)
     assert coordinator.last_update_success
     assert coordinator.data.zones[1] is not None
-    assert _state(hass, "heat_pump_flow_temperature").state == STATE_UNAVAILABLE
+    assert float(_state(hass, "heat_pump_flow_temperature").state) == 31.0
 
     api.async_get_menu_items.side_effect = read
-    status_items["340"] = {"value": 3}
+    status_items["340"] = {"value": 0}
     await _refresh(hass, coordinator)
-    assert _state(hass, "heat_pump_mode").state == "heating"
+    assert _state(hass, "heat_pump_mode").state == "off"
     status_items.clear()
     await _refresh(hass, coordinator)
     assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
 
 
-async def test_slow_em20_read_does_not_delay_core_and_expires_on_timeout(
+async def test_slow_em20_read_does_not_delay_core_and_keeps_state_on_timeout(
     hass, em20_fixture, monkeypatch
 ):
     api, entry, core_items, _ = em20_fixture
@@ -206,11 +208,11 @@ async def test_slow_em20_read_does_not_delay_core_and_expires_on_timeout(
     assert _state(hass, "heat_pump_mode").state == "heating"
     await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.last_update_success
-    assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+    assert _state(hass, "heat_pump_mode").state == "heating"
     assert float(_state(hass, "heating_circuit_flow_temperature").state) == 42.0
 
 
-async def test_em20_rate_limit_clears_status_and_applies_shared_backoff(hass, em20_fixture):
+async def test_em20_rate_limit_retains_status_and_applies_shared_backoff(hass, em20_fixture):
     api, entry, _, _ = em20_fixture
     coordinator = await _setup(hass, entry)
     read = api.async_get_menu_items.side_effect
@@ -223,7 +225,7 @@ async def test_em20_rate_limit_clears_status_and_applies_shared_backoff(hass, em
     api.async_get_menu_items.side_effect = rate_limit
     await _refresh(hass, coordinator)
     assert coordinator.last_update_success
-    assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+    assert _state(hass, "heat_pump_mode").state == "heating"
     assert 175 < coordinator._gateway_backoff() <= 180
 
     api.async_get_galevo_data.reset_mock()
@@ -231,7 +233,7 @@ async def test_em20_rate_limit_clears_status_and_applies_shared_backoff(hass, em
     api.async_get_galevo_data.assert_not_awaited()
 
 
-async def test_em20_does_not_republish_old_defrost_after_core_failure(hass, em20_fixture):
+async def test_em20_keeps_last_status_during_core_failure_and_pending_read(hass, em20_fixture):
     api, entry, _, status_items = em20_fixture
     status_items["340"] = {"value": 9}
     coordinator = await _setup(hass, entry)
@@ -240,7 +242,8 @@ async def test_em20_does_not_republish_old_defrost_after_core_failure(hass, em20
     read_core = api.async_get_galevo_data.side_effect
     api.async_get_galevo_data.side_effect = ElcoConnectionError("core gateway offline")
     await _refresh(hass, coordinator)
-    assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+    assert not coordinator.last_update_success
+    assert _state(hass, "heat_pump_mode").state == "defrost"
 
     api.async_get_galevo_data.side_effect = read_core
     read_menu = api.async_get_menu_items.side_effect
@@ -256,7 +259,7 @@ async def test_em20_does_not_republish_old_defrost_after_core_failure(hass, em20
     try:
         await coordinator.async_refresh()
         assert coordinator.last_update_success
-        assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+        assert _state(hass, "heat_pump_mode").state == "defrost"
     finally:
         release.set()
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -311,4 +314,4 @@ async def test_galevo_command_cancels_pending_em20_read(hass, em20_fixture):
 
     api.async_set_galevo_plant_mode.assert_awaited_once_with(0, old_mode=1)
     assert coordinator.data.discovery.system_value("PlantMode") == 0
-    assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+    assert _state(hass, "heat_pump_mode").state == "heating"
