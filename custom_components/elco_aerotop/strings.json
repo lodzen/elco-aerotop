@@ -61,6 +61,7 @@
       "dhw_temperature_error": { "name": "Domestic hot water temperature sensor problem" },
       "flame_on": { "name": "Flame on" },
       "gateway_online": { "name": "Gateway online" },
+      "dhw_output_active": { "name": "DHW output active (Q3)" },
       "heat_pump_running": { "name": "Heat pump running" },
       "holiday_active": { "name": "Holiday active" },
       "outside_temperature_error": { "name": "Outside temperature sensor problem" },
@@ -139,6 +140,7 @@
         "name": "Heating circuit backup heater",
         "state": { "off": "Off", "on": "On" }
       },
+      "heat_pump_controller_status": { "name": "Heat pump controller status" },
       "controller_clock": { "name": "Controller clock" },
       "controller_error_count": { "name": "Controller error count" },
       "cooling_2_flow_setpoint": { "name": "Cooling circuit 2 flow setpoint" },

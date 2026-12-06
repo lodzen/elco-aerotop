@@ -450,6 +450,12 @@ Remocon can also provide these optional readings.
 | Cooling circuit 2 flow temperature | `sensor.<device>_cooling_circuit_2_flow_temperature` | Gateway advertises cooling |
 | Cooling circuit 2 flow setpoint | `sensor.<device>_cooling_circuit_2_flow_setpoint` | Gateway advertises cooling |
 
+Changing the first BSB heating circuit's mode, Comfort
+setpoint, or Reduced setpoint through Home Assistant queues a single read of line 700,
+710, or 712 respectively after the core refresh. The diagnostic shows the controller's
+returned value, including an unchanged value. A failed or missing read makes that
+diagnostic unavailable. External changes are picked up by normal background discovery.
+
 **Source outlet temperature minimum** is a read-only temperature sensor. The first read runs
 after setup, and subsequent reads run about once an hour. If Remocon does not return the
 datapoint, the sensor is unavailable.
@@ -635,3 +641,38 @@ device Activity view much busier, especially when raw and native entities reflec
 Fresh setups omit redundant write entities. Optional read-only diagnostic entities can be enabled
 for controller-specific states. Existing standalone controls can be disabled individually while the
 native controls continue to work.
+
+<a id="bsb-operating-status-field-trial"></a>
+
+## BSB operating status
+
+The integration samples two read-only signals on BSB heat-pump gateways.
+Sampling follows the entry's regular poll, including its initial successful refresh
+and manual Refresh. The default interval is one hour. An entry configured for five
+minutes samples every five minutes. Command-triggered refreshes skip these two reads.
+Each entity appears after its first usable reading. A missing or failed reading makes
+that entity unavailable.
+
+| Entity | Controller source | Interpretation |
+|---|---|---|
+| Heat pump controller status | 8006 | The controller's own status label, or its numeric code when no label is supplied. |
+| DHW output active (Q3) | 8820 | The electrical command for the domestic hot-water output. Physical valve position requires separate feedback. |
+
+Q3 off alone cannot distinguish space heating from idle. Lines 8000 (heating circuit)
+and 8003 (DHW status) still need verified Remocon field addresses.
+
+The integration keeps a rolling seven days of observations locally per entry, including
+timestamps (Unix seconds UTC), gaps, and the most recent core snapshot's tank and
+heating-circuit flow temperatures and zone demand. Use `core_snapshot_at` to check
+the age of that context. The export reports the currently configured interval. Older
+samples retain their original timestamps when upgrading from the first beta or changing
+the interval. Reads yield to other gateway work and respect rate limits.
+The capture continues after Q3 changes in either direction and resumes after restart.
+Offline periods appear as gaps between timestamps. Short cycles can fall between samples.
+
+Open **Settings → Devices & services → ELCO Aerotop**, then select **Download
+diagnostics** from the entry menu. When reporting an operating-status issue, share only the
+`data.operating_status_trial` section. A timestamp with the mode shown on the
+physical controller or in Remocon helps verify the operating mode independently.
+Upgrading from either 0.4.12 beta preserves the saved observations. Removing the
+integration entry deletes its saved observations.
