@@ -7,8 +7,8 @@ import logging
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
@@ -62,11 +62,9 @@ from .models import (
     galevo_item_switch_value,
     galevo_item_writable,
 )
+from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, controller_status
 
 _LOGGER = logging.getLogger(__name__)
-
-if TYPE_CHECKING:
-    from .operating_trial import OperatingTrial
 
 _SLOW_DISCOVERY_INTERVAL_SECONDS = 3600
 _OPTIONAL_PROBE_TIMEOUT = 65
@@ -140,7 +138,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
         self.unloading = False
-        self.operating_trial: OperatingTrial | None = None
+        self.heat_pump_controller_status: str | None = None
+        self.dhw_output_active: bool | None = None
         self._write_refresh_task: asyncio.Task[Any] | None = None
         self._transient_failure_count = 0
         self._optional_transient_failures = 0
@@ -249,10 +248,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         ):
             programs.append("Dhw")
         return programs, has_cooling
-
-    @property
-    def configured_interval_seconds(self) -> int:
-        return self._scan_interval
 
     def _menu_item_ids(self) -> tuple[int, ...]:
         """Return documented diagnostic IDs relevant to advertised capabilities."""
@@ -664,8 +659,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     async def _async_poll_heat_pump(self, read_live: bool) -> None:
         if read_live:
             await self._async_refresh_hp_status()
-        if self.operating_trial is not None and self._system_type() == SYSTEM_TYPE_BSB:
-            await self.operating_trial.async_sample(datetime.now(UTC))
+        if (
+            self._system_type() == SYSTEM_TYPE_BSB
+            and self._features is not None
+            and self._features.get("hpSys") is True
+        ):
+            await self._async_refresh_operating_status()
 
     async def _async_refresh_hp_status(self) -> None:
         """Read one optional heat-pump status batch after publishing core data."""
@@ -844,33 +843,30 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 await task
         await self._async_cancel_deferred_discovery()
 
-    async def async_read_operating_points(self) -> tuple[dict[str, Any], dict[str, str]]:
-        """Read each trial point independently, yielding priority to normal gateway work."""
-        from .operating_trial import DHW_ADDRESS, STATUS_ADDRESS
-
+    async def _async_refresh_operating_status(self) -> None:
+        """Read the two live signals independently and publish their current values."""
         points: dict[str, Any] = {}
-        outcomes: dict[str, str] = {}
-        for line, address in (("8006", STATUS_ADDRESS), ("8820", DHW_ADDRESS)):
+        for address in (STATUS_ADDRESS, DHW_ADDRESS):
             if self.unloading or self._gateway_backoff() or not self.last_update_success:
-                outcomes[line] = "deferred"
-                continue
+                break
             if self._command_lock.locked():
-                outcomes[line] = "busy"
-                continue
+                break
             try:
                 async with self._gateway_lock, asyncio.timeout(_BSB_PROBE_TIMEOUT):
-                    if self.unloading or self._gateway_backoff():
-                        outcomes[line] = "deferred"
-                        continue
+                    if self.unloading or self._gateway_backoff() or self._command_lock.locked():
+                        break
                     response = await self.api.async_get_bsb_points((address,))
-                if address in response:
-                    points[address] = response[address]
-                outcomes[line] = "ok" if address in response else "gap"
-            except (ElcoApiError, TimeoutError) as err:
-                if isinstance(err, ElcoApiError):
-                    self._record_response_backoff(err)
-                outcomes[line] = type(err).__name__
-        return points, outcomes
+                    points[address] = response.get(address)
+            except ElcoApiError as err:
+                self._record_response_backoff(err)
+            except TimeoutError:
+                continue
+        if self.unloading:
+            return
+        self.heat_pump_controller_status = controller_status(points.get(STATUS_ADDRESS))
+        q3 = bsb_point_number(points.get(DHW_ADDRESS))
+        self.dhw_output_active = bool(q3) if q3 in (0, 1) else None
+        self.async_update_listeners()
 
     def _record_gateway_backoff(self, delay: float) -> None:
         self._gateway_retry_not_before = max(
@@ -1014,13 +1010,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 not write_refresh
                 and (
                     (system_type == SYSTEM_TYPE_GALEVO and self._features.get("hasEm20") is True)
-                    or (
-                        system_type == SYSTEM_TYPE_BSB
-                        and self._features.get("hpSys") is True
-                        and (
-                            self.operating_trial or start_slow_discovery or self._bsb_live_supported
-                        )
-                    )
+                    or (system_type == SYSTEM_TYPE_BSB and self._features.get("hpSys") is True)
                 )
                 and (self._hp_status_task is None or self._hp_status_task.done())
             ):

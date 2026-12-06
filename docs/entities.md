@@ -661,18 +661,10 @@ that entity unavailable.
 Q3 off alone cannot distinguish space heating from idle. Lines 8000 (heating circuit)
 and 8003 (DHW status) still need verified Remocon field addresses.
 
-The integration keeps a rolling seven days of observations locally per entry, including
-timestamps (Unix seconds UTC), gaps, and the most recent core snapshot's tank and
-heating-circuit flow temperatures and zone demand. Use `core_snapshot_at` to check
-the age of that context. The export reports the currently configured interval. Older
-samples retain their original timestamps when upgrading from the first beta or changing
-the interval. Reads yield to other gateway work and respect rate limits.
-The capture continues after Q3 changes in either direction and resumes after restart.
-Offline periods appear as gaps between timestamps. Short cycles can fall between samples.
+Short cycles can fall between polls. To look back at either entity, use Home
+Assistant History when Recorder is enabled for that entity. Recorder controls
+how long its history is kept.
 
-Open **Settings → Devices & services → ELCO Aerotop**, then select **Download
-diagnostics** from the entry menu. When reporting an operating-status issue, share only the
-`data.operating_status_trial` section. A timestamp with the mode shown on the
-physical controller or in Remocon helps verify the operating mode independently.
-Upgrading from either 0.4.12 beta preserves the saved observations. Removing the
-integration entry deletes its saved observations.
+Version 0.4.13 retires the separate seven-day diagnostic recording from 0.4.12
+and its betas. On upgrade, the integration removes the old cache for that entry.
+The two entity IDs and their existing Recorder history are preserved.

@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 
 from .const import CONF_GATEWAY_ID, CONFIG_ENTRY_MINOR_VERSION, DOMAIN
 from .gateway import normalize_gateway_id
@@ -16,12 +17,25 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Update the stored ID and the registry keys that were derived from it."""
+    """Apply outstanding gateway ID and trial-cache migrations."""
     if entry.version != 1:
         return False
     if entry.minor_version >= CONFIG_ENTRY_MINOR_VERSION:
         return True
 
+    if entry.minor_version < 2 and not _migrate_gateway_id(hass, entry):
+        return False
+    await async_remove_legacy_history(hass, entry.entry_id)
+    hass.config_entries.async_update_entry(entry, minor_version=CONFIG_ENTRY_MINOR_VERSION)
+    return True
+
+
+async def async_remove_legacy_history(hass: HomeAssistant, entry_id: str) -> None:
+    """Discard the retired per-entry cache from the 0.4.12 releases."""
+    await Store(hass, 1, f"{DOMAIN}.operating_trial.{entry_id}", private=True).async_remove()
+
+
+def _migrate_gateway_id(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     previous = entry.data.get(CONF_GATEWAY_ID, "")
     if not isinstance(previous, str):
         previous = ""
@@ -50,7 +64,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data={**entry.data, CONF_GATEWAY_ID: gateway_id},
         title=title,
         unique_id=gateway_id,
-        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        minor_version=2,
     )
     return True
 
