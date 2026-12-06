@@ -450,7 +450,7 @@ Remocon can also provide these optional readings.
 | Cooling circuit 2 flow temperature | `sensor.<device>_cooling_circuit_2_flow_temperature` | Gateway advertises cooling |
 | Cooling circuit 2 flow setpoint | `sensor.<device>_cooling_circuit_2_flow_setpoint` | Gateway advertises cooling |
 
-In the Marketplace prerelease, changing the first BSB heating circuit's mode, Comfort
+Changing the first BSB heating circuit's mode, Comfort
 setpoint, or Reduced setpoint through Home Assistant queues a single read of line 700,
 710, or 712 respectively after the core refresh. The diagnostic shows the controller's
 returned value, including an unchanged value. A failed or missing read makes that
@@ -642,14 +642,16 @@ Fresh setups omit redundant write entities. Optional read-only diagnostic entiti
 for controller-specific states. Existing standalone controls can be disabled individually while the
 native controls continue to work.
 
-## BSB operating-status field trial
+<a id="bsb-operating-status-field-trial"></a>
 
-The Marketplace prerelease samples two read-only signals on BSB heat-pump gateways.
+## BSB operating status
+
+The integration samples two read-only signals on BSB heat-pump gateways.
 Sampling follows the entry's regular poll, including its initial successful refresh
 and manual Refresh. The default interval is one hour. An entry configured for five
-minutes samples every five minutes. Command-triggered refreshes skip this trial.
-Each entity appears
-after its first usable reading. A missing or failed reading makes that entity unavailable.
+minutes samples every five minutes. Command-triggered refreshes skip these two reads.
+Each entity appears after its first usable reading. A missing or failed reading makes
+that entity unavailable.
 
 | Entity | Controller source | Interpretation |
 |---|---|---|
@@ -659,7 +661,7 @@ after its first usable reading. A missing or failed reading makes that entity un
 Q3 off alone cannot distinguish space heating from idle. Lines 8000 (heating circuit)
 and 8003 (DHW status) still need verified Remocon field addresses.
 
-The beta keeps a rolling seven days of observations locally per entry, including
+The integration keeps a rolling seven days of observations locally per entry, including
 timestamps (Unix seconds UTC), gaps, and the most recent core snapshot's tank and
 heating-circuit flow temperatures and zone demand. Use `core_snapshot_at` to check
 the age of that context. The export reports the currently configured interval. Older
@@ -669,8 +671,8 @@ The capture continues after Q3 changes in either direction and resumes after res
 Offline periods appear as gaps between timestamps. Short cycles can fall between samples.
 
 Open **Settings → Devices & services → ELCO Aerotop**, then select **Download
-diagnostics** from the entry menu. For the trial, share only the
+diagnostics** from the entry menu. When reporting an operating-status issue, share only the
 `data.operating_status_trial` section. A timestamp with the mode shown on the
 physical controller or in Remocon helps verify the operating mode independently.
-Returning to stable stops collection. Removing the entry while running the beta
-deletes its saved observations.
+Upgrading from either 0.4.12 beta preserves the saved observations. Removing the
+integration entry deletes its saved observations.

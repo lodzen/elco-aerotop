@@ -2,6 +2,17 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.12
+
+- Show the BSB heat pump controller status (8006) and domestic hot-water output
+  Q3 (8820) when the gateway supplies them. Both use the normal polling interval
+  and manual Refresh. Entry diagnostics include up to seven days of observations.
+- After a successful first-circuit mode, Comfort, or Reduced setpoint change in
+  Home Assistant, reread the matching diagnostic (700, 710, or 712).
+- Use the new transparent light-blue heat pump icon in Home Assistant and the README.
+  The [entity guide](docs/entities.md#bsb-operating-status) explains how to interpret
+  the two operating signals and their sample history.
+
 ## 0.4.12b2
 
 - Read BSB heat pump status (8006) and DHW output Q3 (8820) with the normal

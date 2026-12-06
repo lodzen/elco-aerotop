@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/thomasgregg/elco-aerotop/main/custom_components/elco_aerotop/brand/icon.png" width="160" alt="ELCO Aerotop heat pump icon">
+  <img src="https://raw.githubusercontent.com/thomasgregg/elco-aerotop/main/custom_components/elco_aerotop/brand/icon@2x.png" width="160" alt="ELCO Aerotop heat pump icon">
 </p>
 
 <h1 align="center">ELCO Aerotop for Home Assistant</h1>
@@ -66,7 +66,7 @@ Available controls and readings depend on the features reported by each gateway.
 | **Heating configuration** | Frost-protection temperature, heating-curve slope, and summer/winter limit. | Heating and cooling flow temperatures and offsets, plus automatic thermoregulation. |
 | **Quiet mode and hot-water boost** | — | Dedicated on/off switches. |
 | **Live generator readings** | Heat output, evaporator heat absorption and electrical input (kW), instantaneous COP, and water flow (L/min) when supplied. | See EM20 status and energy history below. |
-| **EM20 heat-pump status** | — | With an EM20 energy manager, shows heat-pump mode (including sampled defrost), electric backup heater status, heat-pump flow and outside air temperatures, and a fallback for heating-circuit flow temperature. |
+| **Heat-pump operating status** | [Controller status (8006) and domestic hot-water output Q3 (8820)](docs/entities.md#bsb-operating-status), when supplied. Both follow the normal polling interval and manual Refresh. | With an EM20 energy manager, shows heat-pump mode (including sampled defrost), electric backup heater status, heat-pump flow and outside air temperatures, and a fallback for heating-circuit flow temperature. |
 | **Energy history** | Optional annual history for energy used and delivered, cooling, and performance factor. | Heating, hot-water, and cooling consumption for four periods, plus an estimated seasonal performance factor (SPF) for the previous calendar year when Remocon provides complete metering data. |
 | **Weekly programs** | Read-only schedule data in diagnostics. | Read-only schedule data in diagnostics. |
 | **Controller diagnostics** | Controller faults, maintenance, appliance health, and supported BSB datapoints. | Controller faults, bus device inventory, gateway signal level, and supported Remocon data items. |
