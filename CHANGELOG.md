@@ -2,6 +2,14 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.13
+
+- Retire the separate seven-day BSB operating-status recording and its diagnostics
+  export. Upgrading removes the old cache for each entry.
+- Heat pump controller status (8006) and domestic hot-water output Q3 (8820)
+  keep their existing entity IDs, normal polling and manual Refresh. Home Assistant
+  Recorder continues to provide history for entities it records.
+
 ## 0.4.12
 
 - Show the BSB heat pump controller status (8006) and domestic hot-water output

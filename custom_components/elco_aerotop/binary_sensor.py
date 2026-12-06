@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 
 from .capabilities import supports_cooling, supports_room_sensor
+from .const import SYSTEM_TYPE_BSB
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .models import ElcoData
@@ -115,9 +116,11 @@ def _create_entities(
     data = coordinator.data
     features = data.discovery.features
     entities: list[BinarySensorEntity] = []
-    if (trial := coordinator.operating_trial) is not None:
-        output = ElcoDhwOutputSensor(coordinator, "dhw_output_active", lambda _: trial.output)
-        if trial.output is not None or output.has_registry_entry("binary_sensor"):
+    if data.discovery.system_type == SYSTEM_TYPE_BSB and features.get("hpSys") is True:
+        output = ElcoDhwOutputSensor(
+            coordinator, "dhw_output_active", lambda _: coordinator.dhw_output_active
+        )
+        if coordinator.dhw_output_active is not None or output.has_registry_entry("binary_sensor"):
             entities.append(output)
 
     if _gateway_online(data) is not None:
