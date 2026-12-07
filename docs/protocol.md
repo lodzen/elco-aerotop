@@ -130,7 +130,7 @@ The mobile app names these items with the `ForEm20` suffix.
 | Item | Reading | Accepted values |
 | --- | --- | --- |
 | 337 | Heating circuit backup heater | `0` off, `1` on |
-| 340 | Heat pump mode | `0` off, `1` standby, `2` cooling, `3` heating, `9` or `17` defrost |
+| 340 | Heat pump mode | [EM20 heat pump mode codes](#em20-heat-pump-mode) |
 | 341 | Outside air temperature measured at the heat pump | Finite temperature in °C |
 | 348 | Heat pump flow temperature | Finite temperature in °C |
 | 349 | Heating circuit flow temperature | Finite temperature in °C. Used when `ChFlowTemp` is missing or invalid. |
@@ -146,6 +146,33 @@ catalog above and the normal polling interval.
 `menuItems` belongs to the Galevo controller family. When `Features` reports `systemType: 5` (BSB),
 the integration skips that family and records `unsupported:bsb_system`; BSB discovery continues
 through `bsbPlantData` and the reviewed `PlantMenuBsb/ReadDataPoints` allowlist.
+
+### EM20 heat pump mode
+
+Menu item 340 uses the following mapping reported in [PR #19](https://github.com/thomasgregg/elco-aerotop/pull/19).
+Home Assistant translates the display labels. Automations use the state strings below.
+
+| Code | Home Assistant state |
+| --- | --- |
+| 0 | `off` |
+| 1 | `standby` |
+| 2 | `cooling` |
+| 3 | `heating` |
+| 4 | `booster_heating` |
+| 5 | `booster_cooling` |
+| 6 | `rating_heating_mode` |
+| 7 | `rating_cooling_mode` |
+| 8 | `freeze_protection` |
+| 9, 17 | `defrost` |
+| 10 | `high_temperature_protection` |
+| 11 | `timeguard` |
+| 12 | `system_fail` |
+| 13 | `hard_system_fail` |
+| 14 | `pump_down` |
+| 15 | `soft_fail_mode` |
+| 16 | `rating_only_fan` |
+| 18 | `cascade_heating` |
+| 19 | `cascade_cooling` |
 
 ## Galevo controllers (`systemType: 3`)
 

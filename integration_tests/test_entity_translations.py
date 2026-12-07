@@ -8,6 +8,8 @@ from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, GATEWAY_ID, existing_entry, fake_gateway
 
+from custom_components.elco_aerotop.sensor import _EM20_MODE_STATES
+
 COMPONENT = Path(__file__).parents[1] / "custom_components" / DOMAIN
 
 
@@ -31,6 +33,10 @@ def test_translation_catalogs_cover_setup_options_and_entity_names():
         for file in ("translations/en.json", "translations/de.json", "strings.json")
     )
     assert source == english
+    for catalog in (english, german):
+        assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
+            _EM20_MODE_STATES.values()
+        )
     originals = dict(_messages(english))
     translations = dict(_messages(german))
     assert translations.keys() == originals.keys()

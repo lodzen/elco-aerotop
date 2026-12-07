@@ -173,7 +173,21 @@
           "standby": "Standby",
           "cooling": "Cooling",
           "heating": "Heating",
-          "defrost": "Defrost"
+          "booster_heating": "Booster heating",
+          "booster_cooling": "Booster cooling",
+          "rating_heating_mode": "Rating heating mode",
+          "rating_cooling_mode": "Rating cooling mode",
+          "freeze_protection": "Freeze protection",
+          "defrost": "Defrost",
+          "high_temperature_protection": "High temperature protection",
+          "timeguard": "Timeguard",
+          "system_fail": "System fail",
+          "hard_system_fail": "Hard system fail",
+          "pump_down": "Pump down",
+          "soft_fail_mode": "Soft fail mode",
+          "rating_only_fan": "Rating only fan",
+          "cascade_heating": "Cascade heating",
+          "cascade_cooling": "Cascade cooling"
         }
       },
       "heat_pump_outside_air_temperature": { "name": "Heat pump outside air temperature" },
