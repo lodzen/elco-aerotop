@@ -53,9 +53,6 @@ directly to the heat pump over the local network.
 
 ## What you can do
 
-The first stable release with Galevo support is [v0.4.0](https://github.com/thomasgregg/elco-aerotop/releases/tag/v0.4.0).
-Available controls and readings depend on the features reported by each gateway.
-
 | Feature | BSB (`systemType: 5`) | Galevo (`systemType: 3`) |
 |---|---|---|
 | **Room heating and cooling** | A thermostat per supported zone. Cooling controls follow the controller's cooling-active flag. | A thermostat per supported zone. The selected plant mode determines whether the thermostat controls heating or cooling. |
@@ -82,9 +79,10 @@ Home Assistant entities
           │
           ▼
 ELCO Aerotop coordinator ──► Remocon.net cloud ──► ELCO gateway ──► Heat pump
-          │
-          └── one fresh, validated and serialized request path for all writes
 ```
+
+Home Assistant sends changes one at a time and reads the current settings first,
+so changing one value preserves the others.
 
 Set up the integration in Home Assistant. Sign in and select one gateway per setup run.
 Repeat the flow for any additional gateway, using the same Remocon account or different
