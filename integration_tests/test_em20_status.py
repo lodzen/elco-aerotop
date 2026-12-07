@@ -59,6 +59,49 @@ async def _refresh(hass, coordinator):
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def test_em20_all_reported_modes_and_recovery(hass, em20_fixture):
+    _, entry, _, items = em20_fixture
+    coordinator = await _setup(hass, entry)
+    modes = (
+        "off",
+        "standby",
+        "cooling",
+        "heating",
+        "booster_heating",
+        "booster_cooling",
+        "rating_heating_mode",
+        "rating_cooling_mode",
+        "freeze_protection",
+        "defrost",
+        "high_temperature_protection",
+        "timeguard",
+        "system_fail",
+        "hard_system_fail",
+        "pump_down",
+        "soft_fail_mode",
+        "rating_only_fan",
+        "defrost",
+        "cascade_heating",
+        "cascade_cooling",
+    )
+    entity_id = _entity_id(hass, "heat_pump_mode")
+    assert _state(hass, "heat_pump_mode").attributes["options"] == list(dict.fromkeys(modes))
+    for code, expected in enumerate(modes):
+        items["340"] = {"value": code}
+        await _refresh(hass, coordinator)
+        assert hass.states.get(entity_id).state == expected
+
+    for point in ({"value": 20}, {"value": 4, "invalid": True}, {"value": None}):
+        items["340"] = point
+        await _refresh(hass, coordinator)
+        assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+        assert _state(hass, "ch_backup_resistance").state == "off"
+
+    items["340"] = {"value": 4}
+    await _refresh(hass, coordinator)
+    assert hass.states.get(entity_id).state == "booster_heating"
+
+
 async def test_em20_status_sensors_survive_deferred_discovery(hass, em20_fixture):
     api, entry, _, status_items = em20_fixture
     coordinator = await _setup(hass, entry)

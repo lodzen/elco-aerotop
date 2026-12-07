@@ -173,7 +173,21 @@
           "standby": "Standby",
           "cooling": "Kühlen",
           "heating": "Heizen",
-          "defrost": "Abtauen"
+          "booster_heating": "Booster-Heizbetrieb",
+          "booster_cooling": "Booster-Kühlbetrieb",
+          "rating_heating_mode": "Rating-Heizmodus",
+          "rating_cooling_mode": "Rating-Kühlmodus",
+          "freeze_protection": "Frostschutz",
+          "defrost": "Abtauen",
+          "high_temperature_protection": "Hochtemperaturschutz",
+          "timeguard": "Zeitsperre",
+          "system_fail": "Systemstörung",
+          "hard_system_fail": "Schwere Systemstörung",
+          "pump_down": "Pump-down",
+          "soft_fail_mode": "Soft-Fail-Modus",
+          "rating_only_fan": "Rating – nur Ventilator",
+          "cascade_heating": "Kaskaden-Heizbetrieb",
+          "cascade_cooling": "Kaskaden-Kühlbetrieb"
         }
       },
       "heat_pump_outside_air_temperature": { "name": "Außenlufttemperatur der Wärmepumpe" },

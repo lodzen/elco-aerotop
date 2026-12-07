@@ -269,7 +269,7 @@ reading first appears.
 
 | Sensor | Default entity ID for new entities | Reading |
 | --- | --- | --- |
-| Heat pump mode | `sensor.<device>_heat_pump_mode` | `off`, `standby`, `cooling`, `heating`, or `defrost` |
+| Heat pump mode | `sensor.<device>_heat_pump_mode` | Operating mode reported by the EM20, including booster heating/cooling, defrost, protection, faults and cascade operation. See the [complete list of states](protocol.md#em20-heat-pump-mode). |
 | Heating circuit backup heater | `sensor.<device>_ch_backup_resistance` | `off` or `on` |
 | Heat pump flow temperature | `sensor.<device>_heat_pump_flow_temperature` | Measured water flow temperature at the heat pump, in °C |
 | Heat pump outside air temperature | `sensor.<device>_heat_pump_outside_air_temperature` | Outdoor temperature measured at the heat pump, in °C |

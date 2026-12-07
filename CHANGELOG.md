@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.4.14
+
+- Recognize all 20 reported Galevo EM20 heat-pump mode codes, including booster
+  heating and cooling. Both defrost codes continue to share the same state.
+  Thanks to @lodzen for the mapping and English and German labels in [#19](https://github.com/thomasgregg/elco-aerotop/pull/19).
+
 ## 0.4.13
 
 - Retire the separate seven-day BSB operating-status recording and its diagnostics
