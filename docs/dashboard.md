@@ -1,10 +1,33 @@
 # Heat pump dashboard
 
-Choose the example that suits your installation.
+## Add the Flow card
+
+Install or update ELCO Aerotop, restart Home Assistant, then reload the dashboard.
+Choose **Edit dashboard → Add card → ELCO Heat Pump**. Select the ELCO device if
+you have multiple gateways and choose the heating circuit if more than one is available.
+The editor matches entities for that device and circuit automatically. Under **Display**,
+choose the full diagram, heating only or hot water only. **Automatic** follows the Home
+Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
+
+## Read the Flow card
+
+The Flow card shows the heat pump, one heating circuit and the hot-water tank together. In the screenshot, the compressor is running and the heating circuit is active. The gray tank branch indicates that the controller reports the hot-water output (Q3) off. The arrows illustrate the expected route. Water flow is not measured by the card.
+
+The room target belongs to the selected heating zone. Supply is the temperature of the water circulating through that zone. A missing supply target appears as **N/A**. The tank reading and its comfort target refer to domestic hot water.
+
+## Adjust heating and hot water
+
+Tap **Heating circuit ›** to open the selected zone’s thermostat, or **Hot water ›** to open the water-heater controls. A chevron appears when the corresponding control is available. Tap an individual reading to inspect its source entity.
+
+Use the four-corner **Enlarge** button to open the live diagram in a larger dialog. Select **×** to return to the dashboard. Under **Edit card → Display**, you can hide the enlarge button or choose whether to show the outdoor temperature, last update and refresh button. Enlarge is on by default.
+
+## Optional dashboard examples
+
+Use these examples if you want thermostat dials, timelines or diagnostics alongside the diagram.
 
 | Example | Layout and requirements |
 |---|---|
-| [BSB Heating dashboard](examples/heat-pump-dashboard-bsb.yaml) | The Heating layout shown in the README screenshot. Includes thermostat dials, a three-series hot-water graph, two activity timelines with a shared legend, gateway status, and maintenance tiles. Uses Mini Graph Card, Uptime Card, and Button Card. |
+| [BSB Heating dashboard](examples/heat-pump-dashboard-bsb.yaml) | Includes thermostat dials, a three-series hot-water graph, two activity timelines with a shared legend, gateway status, and maintenance tiles. Uses Mini Graph Card, Uptime Card, and Button Card. |
 | [Native-card dashboard](examples/heat-pump-dashboard.yaml) | Uses Home Assistant's built-in cards for thermostat controls, history, status, and refresh. Works with BSB or Galevo entities where available. |
 
 ## Use the BSB Heating layout

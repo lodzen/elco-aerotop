@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ELCO responsive card tests</title>
+<pre id="result">Running responsive checks…</pre>
+<iframe title="Test viewport" style="border:0"></iframe>
+<script type="module">
+const frame=document.querySelector("iframe");
+const result=document.querySelector("#result");
+const errors=[];
+let cases=0;
+const check=(condition,message)=>{if(!condition)throw Error(message)};
+const wait=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+async function run(){
+  const ready=new Promise(resolve=>frame.onload=resolve);
+  frame.srcdoc='<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}ha-card{display:block;border:1px solid gray}</style><script src="../custom_components/elco_aerotop/frontend/elco-heat-pump-card.js"><\/script>';
+  await ready;
+  const doc=frame.contentDocument, card=doc.createElement("elco-heat-pump-card");
+  doc.body.append(card);
+  const samples={heat_pump_flow_temperature:42.1,heat_pump_return_temperature:34.3,heat_pump_flow_setpoint:37.5,
+    zone_1_heating_flow_temperature:42,zone_1_desired_temperature:23,outside_temperature:-6.1,dhw_current_temperature:48.8,
+    heat_pump_running:"on",zone_1_heating_active:"on",dhw_output_active:"off",last_successful_update:new Date().toISOString(),
+    zone_1_thermostat:"auto",domestic_hot_water:"auto",refresh:"unknown"};
+  const entities={},states={};
+  for(const [key,value] of Object.entries(samples)){
+    const domain=({zone_1_thermostat:"climate",domestic_hot_water:"water_heater",refresh:"button"})[key] ||
+      (["on","off"].includes(value)?"binary_sensor":"sensor");
+    const id=domain+"."+key;
+    entities[id]={entity_id:id,unique_id:"fixture_"+key,platform:"elco_aerotop",device_id:"example"};
+    states[id]={state:String(value),attributes:{unit_of_measurement:"°C",temperature:48}};
+  }
+  const hass={entities,states,connection:{connected:true},callWS:async()=>entities};
+  card.setConfig({device_id:"example"});card.hass=hass;
+  await wait();
+  const root=card.shadowRoot,button=root.querySelector(".fullscreen-button");
+  let opened;
+  card.addEventListener("hass-more-info",event=>{opened=event.detail.entityId});
+  for(const [w,h] of [[320,568],[375,667],[430,932],[932,430],[740,900],[741,900],[768,1024],[1024,768],[1440,900],[1920,1080],[375,667]]){
+    frame.width=w;frame.height=h;
+    for(const layout of ["full","justHeat","justTank"]){
+      for(const size of ["auto",5,8]){
+        const fixed=size!=="auto",header=size!==5,enabled=size!==8;
+        const config={device_id:"example",layout,grid_options:{rows:size},show_enlarge:enabled,
+          show_outdoor:header,show_refresh:header,show_updated:header,palette:"automatic",density:size===8?"compact":"standard"};
+        card.style.setProperty("--row-size",fixed?size:8);
+        card.setConfig(config);
+        card.hass={...hass,language:w%2?"de":"en",themes:{darkMode:!header}};
+        await wait();cases++;
+        try{
+          const box=card.stage.getBoundingClientRect();
+          check(!card.stage.hasAttribute("title"),"diagram-wide hover tooltip");
+          check(root.querySelector("svg.scheme").getAttribute("aria-label"),"missing diagram description");
+          check(box.width>0 && box.right<=w+1,"horizontal overflow");
+          check(!fixed || box.height<=size*64-8+2,"fixed slot height "+box.height);
+          check(button.hidden===!enabled,"enlarge visibility");
+          check(root.querySelector("#top-bar").hidden===!header,"header visibility");
+          if(header){
+            const bar=root.querySelector("#top-bar");
+            if(enabled){
+              const rect=s=>root.querySelector(s).getBoundingClientRect();
+              const left=rect(".refresh path").left-rect(".update-time").right;
+              const right=rect(".fullscreen-button path").left-rect(".outside").right;
+              const halfStroke=rect(".fullscreen-button svg").width/24;
+              check(Math.abs(left-(right-halfStroke))<.2,"unequal painted icon gaps: "+left+", "+(right-halfStroke));
+            }
+            const geometry=()=>[bar.getBoundingClientRect().bottom,card.board.getBoundingClientRect().top,
+              frame.contentWindow.getComputedStyle(root.querySelector(".outside")).fontSize];
+            // A new fixed grid size settles across ResizeObserver deliveries.
+            // Compare the toggle at a stable width, separately from that resize.
+            let before=geometry(),stable=false;
+            for(let attempt=0;attempt<12 && !stable;attempt++){
+              await wait();
+              const next=geometry();
+              stable=next.every((value,i)=>value===before[i]);
+              before=next;
+            }
+            check(stable,"fixed size did not settle");
+            card.setConfig({...config,show_enlarge:!enabled});
+            await wait();
+            const after=geometry();
+            check(after.every((value,i)=>value===before[i]),"toggle shifted "+before+" to "+after);
+            card.setConfig(config);
+          }
+          for(const [group,rect] of [["heatcopy","heat-only"],["tankcopy","tank-only"]]){
+            const copy=root.querySelector("."+group),area=root.querySelector("rect."+rect).getBoundingClientRect();
+            if(!copy.getClientRects().length)continue;
+            const bounds=copy.getBoundingClientRect();
+            check(bounds.bottom<=area.bottom+1 && bounds.right<=area.right+1,group+" outside tile");
+            const heading=copy.querySelector("button");
+            opened=null;heading.click();
+            check(opened===(group==="heatcopy"?"climate.zone_1_thermostat":"water_heater.domestic_hot_water"),"control entity");
+            const reading=copy.querySelector(".reading");
+            opened=null;reading.click();check(opened===reading.dataset.entity,"reading details");
+          }
+          if(enabled){
+            button.click();
+            check(card.dialog.open && card.dialog.contains(card.stage),"open enlarged view");
+            check(!card.dialog.querySelector("button").hidden,"close button visible");
+            const control=[...root.querySelectorAll("[data-control]")].find(el=>el.getClientRects().length);
+            opened=null;control.click();
+            check(opened===control.dataset.entity && card.dialog.open,"opening a control dismissed enlarged view");
+            const details=doc.createElement("dialog");
+            doc.body.append(details);details.showModal();details.close();details.remove();
+            check(card.dialog.matches(":modal"),"return to enlarged view");
+            card.dialog.querySelector("button").click();
+            check(!card.dialog.open && !card.dialog.contains(card.stage),"restore dashboard");
+            check(root.activeElement===button,"restore keyboard focus");
+          }
+        }catch(e){errors.push([w,h,layout,size,e.message].join(" / "))}
+      }
+    }
+    result.textContent=cases+" layouts checked";
+  }
+  result.textContent=JSON.stringify({cases,failures:errors.length,errors},null,2);
+}
+run().catch(e=>{result.textContent=e.stack});
+</script>

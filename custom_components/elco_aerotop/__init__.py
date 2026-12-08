@@ -23,6 +23,16 @@ from .gateway_migration import async_migrate_entry as async_migrate_entry
 from .gateway_migration import async_remove_legacy_history
 
 
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the bundled card once when the dashboard frontend is available."""
+    from homeassistant.setup import async_when_setup
+
+    from .dashboard import async_register_card
+
+    async_when_setup(hass, "frontend", async_register_card)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up ELCO Aerotop from a config entry.
 

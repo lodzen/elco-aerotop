@@ -1,0 +1,778 @@
+// ELCO heat pump dashboard card. Self-contained Home Assistant frontend module.
+const TYPE = "elco-heat-pump-card";
+const template = document.createElement("template");
+template.innerHTML = `<style>
+:host{display:block;color:var(--elco-ui-ink,#f1f5f6);font-family:var(--ha-font-family-body,Roboto,Arial,sans-serif);line-height:1.35}
+*{box-sizing:border-box}
+.stage{container:preview / inline-size;max-width:100%}
+/* In a fixed Sections slot, reserve the measured header and notice and scale the
+   920:500 diagram together with its labels. Auto-height cards use their full width. */
+.stage[data-fixed-rows]{
+  --slot-height:calc(var(--row-size, 1000) * (var(--row-height,56px) + var(--row-gap,8px)) - var(--row-gap,8px));
+  width:min(100%,max(1px,calc((var(--slot-height) - var(--header-height,0px) - var(--notice-height,0px) - 2px) / .54)));
+  margin-inline:auto
+}
+h3{color:var(--elco-ui-ink,#f1f5f6)}
+.card{--card-inset:2.7cqw;display:grid;grid-template-columns:minmax(0,1fr);row-gap:var(--card-inset);background-color:var(--elco-ui-panel,#172832);padding:0 var(--card-inset) var(--card-inset)}
+.card-readings{display:flex;flex-wrap:wrap;align-items:center;--action-gap:4px;gap:2px var(--action-gap);padding:var(--ha-space-3,12px) 0 6px;border-bottom:1px solid var(--elco-header-line,var(--elco-ui-line,#50636a));color:var(--elco-header-ink,var(--elco-ui-muted,#bacbd1))}
+.card-readings{container-type:inline-size;position:relative}
+.card-readings:has(>.fullscreen-button:not([hidden]))::after{content:"";font-size:var(--detail);flex:0 0 calc(max(12px,.875em) + .875em + .083333em);height:0}
+.expanded-view .stage{width:100%;margin:auto}
+dialog.expanded-view{width:min(95vw,1024px);max-height:90dvh;padding:0;border:0;border-radius:var(--ha-card-border-radius,12px);background:var(--card-background-color,Canvas);color:var(--primary-text-color,CanvasText)}
+dialog.expanded-view header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:8px 16px;background:inherit}
+dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;background:transparent;border:0;cursor:pointer;width:44px;height:44px}
+.fullscreen-button{border:0;background:transparent;color:inherit;cursor:pointer;display:inline-grid;place-items:center;padding:0;min-width:24px;min-height:24px}
+.fullscreen-button svg{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2}
+.fullscreen-button{font-size:var(--detail);border-radius:50%}
+.card-readings>.fullscreen-button{position:absolute;inset-inline-end:0;margin:0;inline-size:1.75em;padding:0;align-self:center}
+.card-readings>.fullscreen-button svg{display:block;max-inline-size:100%}
+.outside[hidden]+.fullscreen-button{margin-inline-start:auto}
+.board>.fullscreen-button{position:absolute;top:6%;left:29%;color:var(--elco-ui-muted)}
+.control-heading{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;text-align:start}
+.control-heading:disabled{opacity:1}
+.control-heading[data-entity]::after{content:"";display:inline-block;width:.27em;height:.27em;border:solid var(--elco-ui-muted);border-width:.09em .09em 0 0;transform:translateY(-.1em) rotate(45deg);margin-inline-start:.3em}
+.card-readings .outside{margin-inline-start:auto;white-space:nowrap}
+.card-readings :is(.update-time,ha-relative-time,.refresh){font:inherit;color:inherit}
+.update-controls{display:inline-flex;align-items:center;gap:var(--action-gap);max-width:100%}
+.update-controls:has(>[hidden]+[hidden]){display:none}
+.refresh{appearance:none;display:inline-grid;place-items:center;position:relative;background:transparent;border:0;border-radius:50%;padding:0;inline-size:1.75em;block-size:1lh;cursor:pointer}
+:is(.refresh,.fullscreen-button)::before{content:"";position:absolute;inset:-5px 0;border-radius:inherit}
+:is(.refresh,.fullscreen-button):hover:enabled::after{
+  content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:30px;height:30px;border-radius:50%;background:currentColor;opacity:.1;pointer-events:none
+}
+:is(.refresh,.fullscreen-button) svg{position:relative;z-index:1}
+:is(.refresh,.fullscreen-button):focus-visible{outline:2px solid currentColor}
+.refresh:disabled{opacity:.55;cursor:default}
+.refresh svg{width:1em;height:1em;fill:currentColor}
+.refresh[aria-busy="true"] svg{animation:spin 1s linear infinite}
+@media(prefers-reduced-motion:reduce){.refresh[aria-busy="true"] svg{animation:none}}
+.secondary,.state,.label{color:var(--elco-ui-muted,#bacbd1)}
+.board{position:relative;container-type:inline-size}
+.stage{--gain:1}.stage[data-density="compact"]{--gain:.88}
+.scheme{display:block;width:100%;height:auto}
+.tile{fill:var(--elco-ui-tile,#293d47);stroke:var(--elco-ui-tile-edge,#40545e);stroke-width:1.5}.frame{fill:none;stroke:var(--elco-ui-ink,#f1f5f6);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.pipe{fill:none;stroke:var(--elco-ui-idle,#61747c);stroke-width:6;stroke-linejoin:round}.direction{fill:none;stroke:var(--elco-ui-supply,#f8b47e);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px var(--elco-ui-panel,#172832)) drop-shadow(0 -1px 1px var(--elco-ui-panel,#172832))}
+.direction.back{stroke:var(--elco-ui-return,#66dace)}
+.board[data-route=heat] .heat-in,
+.board[data-route=tank] .tank-in,
+.board:is([data-route=heat],[data-route=tank]) .common-in{stroke:var(--elco-ui-supply,#f8b47e)}
+.board[data-route=heat] .heat-out,
+.board[data-route=tank] .tank-out,
+.board:is([data-route=heat],[data-route=tank]) .common-out{stroke:var(--elco-ui-return,#66dace)}
+.board[data-heat=true]{--house-stroke:url(#gradient)}
+.board[data-q3=true]{--tank-stroke:url(#gradient)}
+.house-coil{stroke:var(--house-stroke,var(--elco-ui-idle,#61747c))}.tank-coil{stroke:var(--tank-stroke,var(--elco-ui-idle,#61747c))}
+.arrow{visibility:hidden}.board[data-route=heat] .arrow.heat,.board[data-route=tank] .arrow.tank,.board:is([data-route=heat],[data-route=tank]) .arrow.back{visibility:visible}
+@keyframes spin{to{transform:rotate(360deg)}}
+.board[data-run=true] .rotor{animation:spin 3s linear infinite}
+.arrow path{animation:travel 1.5s linear infinite}.arrow.back path{animation:travelback 1.5s linear infinite}
+@keyframes travel{0%{transform:translateX(-7px);opacity:0}20%,80%{opacity:1}100%{transform:translateX(15px);opacity:0}}
+@keyframes travelback{0%{transform:translateX(7px);opacity:0}20%,80%{opacity:1}100%{transform:translateX(-15px);opacity:0}}
+.board.paused .rotor,.board.paused .arrow path{animation-play-state:paused}
+.copy{position:absolute;pointer-events:none;--heading:calc(clamp(var(--ha-font-size-l,18px),2.6cqw,var(--ha-font-size-2xl,26px)) * var(--gain));--reading:calc(3.2cqw * var(--gain));font-variant-numeric:tabular-nums}
+.card{--detail:calc(max(var(--ha-font-size-s,14px),1.86cqw) * var(--gain))}
+.copy h3{margin:0;font-size:var(--heading);line-height:1.08;letter-spacing:-.024em}
+.state,.secondary,.label,.card-readings > span{font-size:var(--detail);line-height:1.32;font-variant-numeric:tabular-nums}.state{display:block;margin-top:.35em}
+.state.active{color:var(--elco-ui-active,#95dfcf)}.state.waiting{color:var(--elco-ui-supply,#f8b47e)}.reading{font-size:var(--reading);line-height:1.12;font-weight:650;letter-spacing:-.025em;color:var(--elco-ui-reading-ink,#f2f7f8)}
+.pumphead{top:8%;left:3%}.pumpnumbers{left:18.7%;width:14%;top:30%}.pumpnumbers .space{margin-top:1.2cqw}
+.pumpdelta{top:77%;bottom:10.8%;left:3%;width:29%;display:flex;align-items:center;justify-content:space-between;}
+.pumpdelta::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
+.pumpdelta>.label:first-child{margin-inline:0;padding:0}
+.pumpdelta strong{color:var(--elco-ui-ink,#f1f5f6)}.heatcopy,.tankcopy{left:72.4%;right:2.4%}.heatcopy{top:8%}.tankcopy{top:52.2%}
+.readblock{margin-top:1.2cqw}.secondary{display:block;margin-top:.12em}.hot{color:var(--elco-ui-hot-label,#ffb882)}.cool{color:var(--elco-ui-cool-label,#73e0d1)}
+@container preview (max-width:740px){
+  .copy{--heading:calc(2.6cqw * var(--gain))}
+  .card{--detail:calc(1.86cqw * var(--gain))}
+}
+
+.state,.label,.secondary{overflow-wrap:break-word}.paused .arrow path{animation:none}
+.stage[data-view=full] .one-branch,.stage:not([data-view=full]) .two-branches,
+.stage[data-view=justHeat] .tank-only,.stage[data-view=justHeat] .tankcopy,.stage[data-view=justTank] .heat-only,.stage[data-view=justTank] .heatcopy{display:none}
+.stage[data-view=justHeat] .heat-only.equipment{transform:translateY(117px)}
+.stage[data-view=justTank] .tank-only.equipment{transform:translateY(-86px)}
+.stage[data-view=justHeat] .heatcopy{top:31.4%}.stage[data-view=justTank] .tankcopy{top:35%}
+[hidden]{display:none!important}
+/* With no header row, the top inset takes the place of the grid gap. */
+.card:has(>#top-bar[hidden]){padding-top:var(--card-inset)}
+  /* The 920-unit drawing has 15 units of spare canvas above the tiles and
+     14.75 below the return pipe, in addition to the 0.25-unit side edge. */
+  .board{margin-block:calc(-100% * 15 / 920) calc(-100% * 14.75 / 920)}
+@media(prefers-reduced-motion:reduce){.rotor,.arrow path{animation:none!important}}
+
+.card{color:var(--elco-ui-ink,#f1f5f6)}
+[data-entity]{cursor:pointer;pointer-events:auto}
+[data-entity]:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.notice{padding:10px 16px;color:var(--secondary-text-color);font-size:var(--ha-font-size-s,14px)}
+</style><div class="stage" id="stage" data-view="full"><ha-card class="card"><div class="card-readings" id="top-bar" data-option="header">
+<span class="update-controls"><span class="update-time" data-option="updated"><span data-i="updated"></span> <ha-relative-time format="short"></ha-relative-time><span class="missing-time" data-i="na"></span></span>
+<button type="button" class="refresh" data-option="refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button></span>
+<span class="outside" data-option="showOutdoor"><span data-i="outside"></span> <span data-field="outside"></span></span><button type="button" class="fullscreen-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button></div>
+<div class="board" id="board">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<path id="blade" d="M-5 -9C-28 -18 -27 -41 -5 -44Q7 -46 7 -39C2 -29 0 -18 3 -12Z"></path>
+<g id="blades" fill="var(--elco-ui-ink,#f1f5f6)"><use href="#blade"></use><use href="#blade" transform="rotate(120)"></use><use href="#blade" transform="rotate(240)"></use><circle r="8"></circle></g>
+<linearGradient id="gradient" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--elco-ui-supply,#f8b47e)"></stop><stop offset="1" stop-color="var(--elco-ui-return,#66dace)"></stop></linearGradient>
+<g id="house"><path class="frame" d="M0 67V30L54 0L108 30V107 M108 119V153Q108 156 105 156H3Q0 156 0 153V79"></path>
+<path class="pipe house-coil" d="M0 73H86a10 10 0 0 1 0 20H24a10 10 0 0 0 0 20H124"></path></g>
+<g id="vessel"><rect class="frame" width="108" height="150" rx="31"></rect><path class="pipe tank-coil" d="M0 53H86a10 10 0 0 1 0 20H24a10 10 0 0 0 0 20H124"></path></g>
+</defs></svg>
+<svg class="scheme" viewBox="0 0 920 500" aria-hidden="true">
+<rect class="tile" x="1" y="16" width="318" height="430" rx="20"></rect><rect class="tile heat-only equipment" x="427" y="16" width="492" height="207" rx="20"></rect><rect class="tile tank-only equipment" x="427" y="239" width="492" height="207" rx="20"></rect>
+<path class="two-branches pipe common-in" d="M319.75 231H360"></path><g class="two-branches branches"><path class="pipe tank-in" d="M360 231a12 12 0 0 1 12 12v62a12 12 0 0 0 12 12h79"></path><path class="pipe heat-in" d="M360 231a12 12 0 0 0 12 -12V126a12 12 0 0 1 12 -12h79"></path></g>
+<use class="heat-only equipment" href="#house" x="463" y="41"></use><use class="tank-only equipment" href="#vessel" x="463" y="264"></use>
+<g class="two-branches branches"><path class="pipe tank-out" d="M587 357a12 12 0 0 1 12 12"></path><path class="pipe heat-out" d="M587 154a12 12 0 0 1 12 12v203"></path></g>
+<g class="one-branch"><path class="pipe heat-in heat-only" d="M319.75 231H463"></path><path class="pipe tank-in tank-only" d="M319.75 231H463"></path><path class="pipe heat-out heat-only" d="M587 271a12 12 0 0 1 12 12v86"></path><path class="pipe tank-out tank-only" d="M587 271a12 12 0 0 1 12 12v86"></path></g>
+<path class="pipe common-out" d="M599 369v101a12 12 0 0 1 -12 12H82a12 12 0 0 1 -12 -12v-23.25"></path>
+<g transform="translate(82 230)"><circle class="frame" r="53"></circle><g class="rotor"><use href="#blades"></use></g></g>
+<g class="two-branches arrow heat direction" transform="translate(407 114)"><path d="m-4 -5 6 5-6 5"></path></g>
+<g class="two-branches arrow tank direction" transform="translate(407 317)"><path d="m-4 -5 6 5-6 5"></path></g>
+<g class="one-branch" transform="translate(407 231)"><g class="arrow heat heat-only direction"><path d="m-4 -5 6 5-6 5"></path></g><g class="arrow tank tank-only direction"><path d="m-4 -5 6 5-6 5"></path></g></g>
+<g class="arrow back direction" transform="translate(346 482)"><path d="m4 -5-6 5 6 5"></path></g>
+</svg>
+<section class="copy pumphead"><h3 data-i="hp"></h3><span class="state" data-field="pump"></span></section>
+<section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
+<div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><strong class="label" data-field="delta"></strong></div>
+<section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
+<section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="label" data-i="storage"></div><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
+</div></ha-card></div>
+<ha-dialog class="expanded-view" width="large"></ha-dialog><dialog class="expanded-view"><header><button type="button" autofocus>×</button><strong></strong></header></dialog><div class="notice" role="status" hidden></div>`;
+
+const OPTIONS = Object.freeze({
+  layout: "full", palette: "original", density: "standard", show_outdoor: true,
+  show_updated: false, show_refresh: false, show_enlarge: true,
+  show_targets: true, show_delta: true, animate: true, show_route: true,
+});
+const NAMES = {
+  zone:["Heizkreis","Heating circuit"], display:["Anzeige","Display"],
+  mapHelp:["Die Karte ordnet Entitäten automatisch zu. Leere eine Auswahl, um die automatische Zuordnung wiederherzustellen.","The card matches entities automatically. Clear a selection to restore the automatic match."],
+  choose:["Bitte im Karteneditor ein ELCO-Gerät auswählen.","Select an ELCO device in the card editor."],
+  missingDevice:["Das ausgewählte Gerät ist nicht verfügbar.","The selected device is unavailable."],
+  loading:["Entitäten werden zugeordnet …","Matching entities…"], registryError:["Entitäten konnten nicht geladen werden.","Could not load entity mappings."],
+  noSource:["Keine passende Entität","No matching entity"],auto:["Automatisch","Automatic"],
+  layout:["Darstellung","Equipment to show"],full:["Heizkreis und Warmwasser","Heating circuit and hot water"],justHeat:["Nur Heizkreis","Heating circuit only"],justTank:["Nur Warmwasser","Hot water only"],
+  palette:["Farbschema","Color scheme"],original:["Original","Original"],automatic:["Automatisch","Automatic"],light:["Hell","Light"],dark:["Dunkel","Dark"],
+  density:["Schriftgröße","Text size"],standard:["Standard","Standard"],compact:["Kompakt","Compact"],
+  show_outdoor:["Außentemperatur anzeigen","Show outdoor temperature"],
+  show_updated:["Letzte Aktualisierung anzeigen","Show last updated"],
+  show_refresh:["Aktualisieren-Schaltfläche anzeigen","Show refresh button"],
+  show_enlarge:["Vergrößern-Schaltfläche anzeigen","Show enlarge button"],
+  updated:["Aktualisiert","Updated"], refresh:["Daten aktualisieren","Refresh readings"],
+  expand:["Ansicht vergrößern","Enlarge view"],collapse:["Vollbild schließen","Exit fullscreen"],
+  refreshing:["Aktualisierung läuft","Requesting refresh"], refreshError:["Aktualisierung fehlgeschlagen","Refresh failed"],
+  refreshUnavailable:["Aktualisieren nicht verfügbar","Refresh unavailable"],
+  show_targets:["Solltemperaturen anzeigen","Show target temperatures"],show_delta:["Spreizung (ΔT) anzeigen","Show temperature difference (ΔT)"],
+  animate:["Animationen aktivieren","Enable animations"],show_route:["Erwarteten Wasserweg anzeigen","Show expected water path"],
+  hp:["Wärmepumpe","Heat pump"],hc:["Heizkreis","Heating circuit"],dhw:["Warmwasser","Hot water"],
+  outside:["Außen","Outdoor"],flow:["Vorlauf","Supply"],ret:["Rücklauf","Return"],storage:["Speicher","Tank"],
+  delta:["Spreizung ΔT","Difference ΔT"],wpTarget:["WP-Soll","Target"],hkTarget:["Vorlauf-Soll","Supply target"],
+  roomTarget:["Raum-Soll","Room target"],waterTarget:["Komfort-Soll","Comfort target"],
+  on:["Verdichter ein","Compressor on"],off:["Verdichter aus","Compressor off"],running:["Wärmepumpe läuft","Heat pump running"],idle:["Wärmepumpe aus","Heat pump idle"],
+  active:["Aktiv","Active"],demand:["Anforderung","Demand"],ready:["Bereit","Standby"],unknown:["Unbekannt","Unknown"],na:["k. A.","N/A"],
+  qOn:["Ladeausgang Q3 ein","DHW output Q3 on"],qOff:["Ladeausgang Q3 aus","DHW output Q3 off"],qUnknown:["Q3 unbekannt","Q3 unknown"],
+  cooling:["Kühlen","Cooling"],defrost:["Abtauen","Defrost"],fault:["Störung","Fault"],offline:["Offline","Offline"],stale:["Veraltet","Stale"],
+  readings:["Temperaturquellen","Temperature sources"],activity:["Quellen für Betriebszustände","Operating status sources"],
+  supply:["WP-Vorlauftemperatur","Heat pump supply temperature"],returnTemp:["WP-Rücklauftemperatur","Heat pump return temperature"],
+  circuit:["Heizkreis-Vorlauftemperatur","Circuit supply temperature"],water:["Speichertemperatur","Tank temperature"],
+  controller:["Reglerstatus","Controller status"],run:["Wärmepumpe läuft","Heat pump running"],heat:["Heizkreis aktiv","Circuit active"],
+  request:["Wärmeanforderung","Circuit demand"],q3:["Trinkwasser-Stellglied Q3","DHW output Q3"],cool:["Kühlkreis aktiv","Cooling active"],
+  mode:["Betriebszustand der Wärmepumpe","Heat pump operating mode"],online:["Gateway online","Gateway online"],
+  sourceStatus:["Datenquellen","Data sources"],matched:["zugeordnet","matched"],circuitChoice:["Heizkreis","Circuit"],
+  sourceDevice:["Wärmepumpengerät","Heat pump device"],unmapped:["Automatische Zuordnung fehlt","No automatic match"],
+  freshness:["Zeitpunkt der letzten erfolgreichen Abfrage (optional)","Last successful sample timestamp (optional)"],
+  stale_minutes:["Maximales Datenalter","Maximum reading age"],
+  freshHelp:["Nur mit Zeitstempel-Entität. Das Aktualisierungsintervall der Integration berücksichtigen.","Requires a sample timestamp entity. Allow for the integration’s polling interval."],
+  flowHint:["Pfeile zeigen den erwarteten Wasserweg. Q3 meldet den Schaltbefehl. Das Lüfterrad zeigt den Wärmepumpenbetrieb.","Arrows show the expected water path. Q3 reports an output command. The fan symbol represents heat pump operation."],
+};
+function translator(hass) {
+  const de = (hass?.language || hass?.locale?.language || "en").toLowerCase().startsWith("de");
+  return key => NAMES[key]?.[de ? 0 : 1] ?? key;
+}
+
+// Ordered, domain-qualified integration keys. Attribute sources use the HA display unit.
+const SOURCES = {
+  supply:["sensor:heat_pump_flow_temperature"], returnTemp:["sensor:heat_pump_return_temperature"],
+  wpTarget:["sensor:heat_pump_flow_setpoint"], outside:["sensor:outside_temperature"],
+  circuit:["sensor:zone_{z}_heating_flow_temperature","sensor:heating_circuit_flow_temperature"],
+  hkTarget:["sensor:heating_circuit_flow_setpoint_temperature"],
+  roomTarget:["sensor:zone_{z}_desired_temperature","climate:zone_{z}_thermostat:temperature"],
+  water:["sensor:dhw_current_temperature","water_heater:domestic_hot_water:current_temperature"],
+  waterTarget:["number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
+  run:["binary_sensor:heat_pump_running"], controller:["sensor:heat_pump_controller_status"],
+  heat:["binary_sensor:zone_{z}_heating_active","climate:zone_{z}_thermostat:hvac_action"],
+  request:["binary_sensor:zone_{z}_heat_request"], q3:["binary_sensor:dhw_output_active"],
+  cool:["binary_sensor:zone_{z}_cooling_active","climate:zone_{z}_thermostat:hvac_action"],
+  mode:["sensor:heat_pump_mode"], online:["binary_sensor:gateway_online"], freshness:[],
+  updated:["sensor:last_successful_update"], refresh:["button:refresh"],
+};
+const MEASUREMENTS = ["outside","supply","returnTemp","wpTarget","circuit","hkTarget","roomTarget","water","waterTarget"];
+const STATUS = ["controller","run","heat","request","q3","mode","cool","online"];
+const registryCache = new WeakMap();
+const registryGroups = new WeakMap();
+const EMPTY_ROWS = Object.freeze([]);
+
+function deviceGroups(hass) {
+  if (!hass?.entities) return {};
+  if (registryGroups.has(hass.entities)) return registryGroups.get(hass.entities);
+  const groups = {};
+  for (const entity of Object.values(hass.entities)) {
+    if (entity.platform !== "elco_aerotop" || !entity.device_id || entity.disabled_by) continue;
+    (groups[entity.device_id] ??= []).push(entity.entity_id);
+  }
+  registryGroups.set(hass.entities, groups);
+  return groups;
+}
+function selectedDevice(hass, config) {
+  const ids = Object.keys(deviceGroups(hass));
+  return config.device_id || (ids.length === 1 ? ids[0] : "");
+}
+function registryFor(hass, device) {
+  const ids = deviceGroups(hass)[device];
+  if (!ids?.length) return null;
+  const signature = ids.slice().sort().join("|");
+  let cache = registryCache.get(hass.connection);
+  if (!cache) { cache = new Map(); registryCache.set(hass.connection, cache); }
+  const previous = cache.get(device);
+  if (previous?.signature === signature && (!previous.failedAt || Date.now()-previous.failedAt < 30000)) return previous;
+  const record = {signature};
+  cache.set(device, record);
+  record.promise = hass.callWS({type:"config/entity_registry/get_entries",entity_ids:ids}).then(entries => {
+    record.rows = Object.values(entries).filter(row => row?.device_id === device && row.platform === "elco_aerotop" && !row.disabled_by);
+  }).catch(() => { record.failedAt = Date.now(); });
+  return record;
+}
+function zoneList(rows) {
+  const zones = new Set();
+  for (const row of rows) {
+    const match = row.unique_id?.match(/_zone_(\d+)_/);
+    if (match) zones.add(Number(match[1]));
+  }
+  return [...zones].sort((a,b) => a-b);
+}
+function resolveSources(rows, config, zone) {
+  const result = {};
+  const indexed = new Map();
+  for (const row of rows) {
+    if (!row.unique_id) continue;
+    const domain = row.entity_id.split(".")[0];
+    const split = row.unique_id.indexOf("_");
+    const key = row.unique_id.slice(split+1);
+    indexed.set(domain+":"+key,row.entity_id);
+  }
+  for (const [role, candidates] of Object.entries(SOURCES)) {
+    const override = role==="refresh" ? undefined : config.entities?.[role];
+    if (override) {
+      const domain = override.split(".")[0];
+      const attr = candidates.find(s => s.startsWith(domain+":"))?.split(":")[2];
+      result[role] = {id:override,attr};
+      continue;
+    }
+    for (const candidate of candidates) {
+      const [domain,key,attr] = candidate.replace("{z}",zone).split(":");
+      // The unnumbered circuit flow/target is the primary circuit.
+      if (zone !== 1 && (role === "circuit" || role === "hkTarget") && !key.startsWith("zone_")) continue;
+      const id = indexed.get(domain+":"+key);
+      if (id) { result[role] = {id,attr}; break; }
+    }
+  }
+  for (const [role,key] of [["thermostat","climate:zone_"+zone+"_thermostat"],["waterHeater","water_heater:domestic_hot_water"]]) {
+    const id=indexed.get(key);
+    if(id) result[role]={id};
+  }
+  return result;
+}
+const unavailable = new Set(["unknown","unavailable","none",""]);
+function sample(hass, binding) {
+  const entity = hass.states[binding?.id];
+  if (!entity || entity.attributes?.restored || unavailable.has(entity.state)) return null;
+  const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
+  if (value == null || unavailable.has(String(value))) return null;
+  return {value,entity};
+}
+function flag(hass, source, role) {
+  const value = sample(hass,source)?.value;
+  if (value === "on" || value === true) return true;
+  if (value === "off" || value === false) return false;
+  if (source?.attr === "hvac_action" && ["heating","cooling","idle","off"].includes(value)) return value === (role === "cool" ? "cooling" : "heating");
+  return null;
+}
+function temperature(hass, source) {
+  const data = sample(hass,source);
+  if (!data || String(data.value).trim()==="") return null;
+  const n = Number(data.value);
+  const unit = data.entity.attributes.unit_of_measurement ?? data.entity.attributes.temperature_unit ??
+    (source.attr ? hass.config?.unit_system?.temperature : null);
+  if (!Number.isFinite(n)) return null;
+  if (unit === "°C") return n;
+  if (unit === "°F") return (n-32)/1.8;
+  if (unit === "K") return n-273.15;
+  return null;
+}
+function numberFormat(hass) {
+  const profile = hass.locale || {};
+  const language = profile.language || hass.language || "en";
+  const locale = ({comma_decimal:"en-US",decimal_comma:"de-DE",space_comma:"fr-FR",system:globalThis.navigator?.language})[profile.number_format] || language;
+  return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:profile.number_format!=="none"});
+}
+function operation(hass, sources, config, now) {
+  const read = role => String(sample(hass,sources[role])?.value ?? "").trim();
+  const raw = read("controller"), mode = read("mode").toLowerCase();
+  const controller = raw.toLowerCase();
+  const directOn = /^(?:compressor|verdichter)\s*(?:1|2)?\s*(?:on|ein)$/.test(controller);
+  const directIdle = /^(?:no request|keine anforderung|standby|bereitschaft)$/.test(controller);
+  const run = flag(hass,sources.run);
+  const conflict = (directOn && run===false) || (directIdle && run===true);
+  const running = conflict ? null : directOn ? true : directIdle ? false : run;
+  const heat = flag(hass,sources.heat,"heat"), cool = flag(hass,sources.cool,"cool");
+  const request = flag(hass,sources.request), q3 = flag(hass,sources.q3);
+  const words = controller+" "+mode;
+  let special = "";
+  if (/abtau|defrost/.test(words)) special="defrost";
+  else if (/fault|störung|system_fail|soft_fail/.test(words)) special="fault";
+  else if (cool===true || /cooling|kühl/.test(words)) special="cooling";
+  const stamp=sample(hass,sources.freshness);
+  const limit=config.stale_minutes ?? 150;
+  const sampleTime=stamp ? Date.parse(stamp.value) : NaN;
+  const stale=!!sources.freshness && (!Number.isFinite(sampleTime) || now-sampleTime>limit*60000);
+  const offline=flag(hass,sources.online)===false || hass.connection?.connected===false;
+  const stop=offline?"offline":stale?"stale":"";
+  // A new/opaque controller status must never be treated as a verified hydraulic route.
+  const safeController=(!sources.controller || directOn || directIdle) &&
+    (!sources.mode || ["heating","booster_heating","rating_heating_mode","cascade_heating"].includes(mode));
+  let route="none";
+  if (!stop && !special && safeController && running===true && config.show_route!==false) {
+    if (heat===true && q3===false && config.layout!=="justTank") route="heat";
+    if (heat===false && q3===true && config.layout!=="justHeat") route="tank";
+  }
+  return {raw,stop,special,running,heat,request,q3,route,directOn,conflict};
+}
+
+function resolvedPalette(choice, darkMode) {
+  return choice==="automatic" ? (darkMode ? "dark" : "light") : choice;
+}
+template.content.querySelector("style").textContent += `
+  :host {
+    --elco-ui-tile-edge:var(--elco-ui-line);
+    --elco-ui-hot-label:var(--elco-ui-supply);
+    --elco-ui-cool-label:var(--elco-ui-return);
+    --elco-ui-reading-ink:var(--elco-ui-ink)
+  }
+  :host([data-palette="dark"]), :host([data-palette="original"]) {
+    --elco-ui-panel:#172832; --elco-ui-tile:#293d47;
+    --elco-ui-ink:#f1f5f6; --elco-ui-muted:#bacbd1; --elco-ui-line:#50636a;
+    --elco-ui-idle:#90a1a8; --elco-ui-supply:#f8b47e; --elco-ui-return:#66dace; --elco-ui-active:#95dfcf
+  }
+  :host([data-palette="dark"]) {
+    --elco-ui-panel:#1c1c1c; --elco-ui-tile:#282828;
+    --elco-ui-ink:#e1e1e1; --elco-ui-muted:#aaa; --elco-ui-line:#383838;
+    --elco-ui-idle:#aaa
+  }
+  :host([data-palette="dark"][data-ha-dark]) {
+    --elco-ui-panel:var(--card-background-color,#1c1c1c);
+    --elco-ui-tile:var(--secondary-background-color,#282828);
+    --elco-ui-ink:var(--primary-text-color,#e1e1e1);
+    --elco-ui-muted:var(--secondary-text-color,#aaa);
+    --elco-ui-line:var(--divider-color,#383838);
+    --elco-ui-tile-edge:var(--ha-card-border-color,var(--elco-ui-line));
+    --elco-ui-idle:var(--elco-ui-muted)
+  }
+  :host([data-palette="dark"][data-ha-dark]) .card {
+    background:var(--ha-card-background,var(--elco-ui-panel))
+  }
+  :host([data-palette="original"]) {
+    --elco-ui-panel:#fff; --elco-header-ink:#425b65; --elco-header-line:#bdcbd0
+  }
+  :host([data-palette="light"]) {
+    --elco-ui-panel:#fff; --elco-ui-tile:#e5e5e5;
+    --elco-ui-ink:#212121; --elco-ui-muted:#727272; --elco-ui-line:rgba(0,0,0,.12);
+    --elco-ui-idle:#9e9e9e; --elco-ui-supply:#a54a10; --elco-ui-return:#00766e; --elco-ui-active:#009ac7
+  }
+  /* Use the former Home Assistant scheme's theme values when the host is light.
+     Fixed Light keeps its light surfaces and text when the surrounding dashboard is dark. */
+  :host([data-palette="light"][data-ha-light]) {
+    --elco-ui-panel:var(--ha-card-background,var(--card-background-color,#fff));
+    --elco-ui-tile:var(--secondary-background-color,#e5e5e5);
+    --elco-ui-ink:var(--primary-text-color,#212121); --elco-ui-muted:var(--secondary-text-color,#727272);
+    --elco-ui-line:var(--divider-color,rgba(0,0,0,.12)); --elco-ui-idle:var(--state-inactive-color,#9e9e9e);
+    --elco-ui-active:var(--primary-color,#009ac7)
+  }`;
+
+class DeviceView extends HTMLElement {
+  set hass(value) { this._hass=value; this.updateView(); }
+  setConfig(config) {
+    if (!config || (config.layout && !["full","justHeat","justTank"].includes(config.layout))) throw new Error("Invalid ELCO card layout");
+    if (config.zone!=null && (!Number.isInteger(Number(config.zone)) || Number(config.zone)<1)) throw new Error("Choose a positive circuit number.");
+    if (config.entities!=null && (typeof config.entities!=="object" || Array.isArray(config.entities) ||
+      Object.entries(config.entities).some(([key,id])=>!(key in SOURCES) || (id!=null && (typeof id!=="string" || (id && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id))))))) throw new Error("Check the entity overrides in the card editor.");
+    this._config={...OPTIONS,...config};
+    if(this._config.palette==="system")this._config.palette="light";
+    this._sourceKey=null;
+    this.updateView();
+  }
+  connectedCallback() { this.updateView(); }
+  updateView() {
+    if (!this._hass || !this._config || !this.isConnected) return;
+    const device=selectedDevice(this._hass,this._config);
+    const record=device ? registryFor(this._hass,device) : null;
+    if (this._record!==record) {
+      this._record=record;
+      this._sourceKey=null;
+      if (record && !record.rows && !record.failedAt) record.promise.then(()=>{
+        if(this._record===record && this.isConnected) this.updateView();
+      });
+    }
+    const rows=record?.rows || EMPTY_ROWS;
+    if(this._sourceKey!==rows || this._sourceDevice!==device) {
+      this._sourceKey=rows;
+      this._sourceDevice=device;
+      this._zones=zoneList(rows);
+      this._zone=Number(this._config.zone ?? this._zones[0] ?? 1);
+      this._sources=resolveSources(rows,this._config,this._zone);
+      this._snapshot=null;
+    }
+    const notice=!device?"choose":!record?"missingDevice":record.failedAt?"registryError":!record.rows?"loading":"";
+    this.draw(notice);
+  }
+}
+
+class ElcoHeatPumpCard extends DeviceView {
+  static getConfigElement() { return document.createElement(TYPE+"-editor"); }
+  static getStubConfig(hass) {
+    const device=selectedDevice(hass,{});
+    return device?{device_id:device}:{};
+  }
+  getGridOptions() {
+    // HA always offers full width and auto height. Equal limits lock each numeric slider.
+    const config=this._config;
+    const columns=config?.grid_options?.columns ?? config?.layout_options?.grid_columns;
+    const rows=typeof columns==="number"?5:8;
+    return {columns:"full",rows:"auto",min_columns:12,max_columns:12,min_rows:rows,max_rows:rows};
+  }
+  getCardSize() { return Math.max(1,Math.ceil((this.offsetHeight || 400)/50)); }
+  constructor() {
+    super();
+    const root=this.attachShadow({mode:"open"});
+    root.append(template.content.cloneNode(true));
+    this.board=root.querySelector(".board");
+    this.stage=root.querySelector(".stage");
+    this.notice=root.querySelector(".notice");
+    this.updateTime=root.querySelector("ha-relative-time");
+    this.missingTime=root.querySelector(".missing-time");
+    this.refreshButton=root.querySelector(".refresh");
+    this.refreshButton.addEventListener("click",()=>this.refresh());
+    this.fields=Object.fromEntries([...root.querySelectorAll("[data-field]")].map(el=>[el.dataset.field,el]));
+    this.labels=[...root.querySelectorAll("[data-i]")];
+    this.visibility=[...root.querySelectorAll("[data-option]")];
+    this.branches=[...root.querySelectorAll(".branches")];
+    this.nativeDialog=root.querySelector("ha-dialog");
+    this.fallbackDialog=root.querySelector("dialog");
+    this.dialog=this.fallbackDialog;
+    this.nativeDialog.addEventListener("closed",event=>{
+      if(event.target===this.nativeDialog && this.stage.parentElement===this.nativeDialog)this.setExpanded(false);
+    });
+    this.fallbackDialog.querySelector("button").addEventListener("click",()=>this.setExpanded(false));
+    this.expandButton=root.querySelector(".fullscreen-button");
+    this.controls=root.querySelectorAll("[data-control]");
+    this.expandButton.addEventListener("click",()=>this.setExpanded(!this.dialog.open));
+    this.fallbackDialog.addEventListener("cancel",event=>{event.preventDefault();this.setExpanded(false)});
+    const open=event=>{
+      const id=event.target.closest("[data-entity]")?.dataset.entity;
+      if (!id || (event.type==="keydown" && !["Enter"," "].includes(event.key))) return;
+      if(event.type==="keydown" && event.target.tagName==="BUTTON")return;
+      if(event.type==="keydown") event.preventDefault();
+      this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:id},bubbles:true,composed:true}));
+    };
+    root.addEventListener("click",open);
+    root.addEventListener("keydown",open);
+  }
+  connectedCallback() {
+    super.connectedCallback();
+    const label=this.board.querySelector(".pumpdelta .label");
+    if(typeof ResizeObserver==="function"){
+      this._observer=new ResizeObserver(entries=>{
+        for(const entry of entries){
+          const target=entry.target;
+          if(target===label)continue;
+          const height=target.hidden?0:target.getBoundingClientRect().height;
+          this.stage.style.setProperty(target===this.notice?"--notice-height":"--header-height",height+"px");
+        }
+        if(!label.getBoundingClientRect().width)return;
+        const ctx=document.createElement("canvas").getContext("2d");
+        if(!ctx)return;
+        const style=getComputedStyle(label);
+        ctx.font=style.fontWeight+" "+style.fontSize+" "+style.fontFamily;
+        const inset=-ctx.measureText(label.textContent.charAt(0)).actualBoundingBoxLeft;
+        if(Number.isFinite(inset))label.parentElement.style.setProperty("--ink-inset",inset+"px");
+      });
+      this._observer.observe(label);
+      this._observer.observe(this.shadowRoot.getElementById("top-bar"));
+      this._observer.observe(this.notice);
+    }
+  }
+  disconnectedCallback() { clearTimeout(this._ageTimer); this._observer?.disconnect(); this._snapshot=null; }
+  setExpanded(expand) {
+    if(expand && !this._config?.show_enlarge)return;
+    if(expand){
+      this.dialog=customElements.get("ha-dialog")?this.nativeDialog:this.fallbackDialog;
+      this.dialog.append(this.stage);
+      if(this.dialog===this.nativeDialog)this.dialog.open=true;
+      else this.dialog.showModal();
+    }else{
+      if(this.dialog===this.nativeDialog)this.dialog.open=false;
+      else this.dialog.close();
+      this.nativeDialog.before(this.stage);
+    }
+    this._snapshot=null;
+    this.updateView();
+    if(!expand)this.expandButton.focus();
+  }
+  async refresh() {
+    if(!this._config.show_refresh || this._refreshing || this.refreshButton.disabled)return;
+    const id=this._sources.refresh?.id;
+    if(!id)return;
+    this._refreshing=true;
+    this.updateView();
+    try {
+      await this._hass.callService("button","press",{}, {entity_id:id});
+    } catch(error) {
+      this.dispatchEvent(new CustomEvent("hass-notification",{bubbles:true,composed:true,
+        detail:{message:[translator(this._hass)("refreshError"),error?.message].filter(Boolean).join(" · ")}}));
+    } finally {
+      this._refreshing=false;
+      this.updateView();
+    }
+  }
+  draw(notice) {
+    const hass=this._hass,cfg=this._config,src=this._sources;
+    const lang=hass.language || hass.locale?.language || "en";
+    const unit=hass.config?.unit_system?.temperature==="°F"?"°F":"°C";
+    const now=Date.now();
+    const signals=operation(hass,src,cfg,now);
+    const snapshot=[cfg,src,lang,hass.locale,unit,notice,signals.stop,hass.themes?.darkMode,this._refreshing,hass.connection?.connected,
+      ...Object.values(src).map(binding=>hass.states[binding.id])];
+    if(this._snapshot && snapshot.every((v,i)=>this._snapshot[i]===v) && snapshot.length===this._snapshot.length)return;
+    this._snapshot=snapshot;
+    clearTimeout(this._ageTimer);
+    const timestamp=sample(hass,src.freshness);
+    if(timestamp && !signals.stop){
+      const expiry=Date.parse(timestamp.value)+(cfg.stale_minutes??150)*60000-now+1;
+      if(Number.isFinite(expiry) && expiry>0)this._ageTimer=setTimeout(()=>{this._snapshot=null;this.updateView()},Math.min(expiry,2147483647));
+    }
+    const t=translator(hass), fmt=numberFormat(hass);
+    const numeric=role=>temperature(hass,src[role]);
+    const temp=role=>{
+      const v=numeric(role);
+      return v==null?t("na"):fmt.format(unit==="°F"?v*1.8+32:v)+" "+unit;
+    };
+    const f=numeric("supply"),r=numeric("returnTemp");
+    const {stop,special,running,heat,request,q3,route,directOn,raw,conflict}=signals;
+    const pump=stop?t(stop):special?t(special):conflict?t("unknown"):directOn?t("on"):
+      running!==null?t(running?"running":"idle"):raw || t("unknown");
+    const values={
+      pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):heat===false&&request===false?t("ready"):t("unknown"),
+      tank:stop?t(stop):t(q3===true?"qOn":q3===false?"qOff":"qUnknown"),
+      supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
+      delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
+    };
+    for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
+    this.dataset.palette=resolvedPalette(cfg.palette,hass.themes?.darkMode);
+    this.toggleAttribute("data-ha-light",hass.themes?.darkMode===false);
+    this.toggleAttribute("data-ha-dark",hass.themes?.darkMode===true);
+    this.style.colorScheme=this.dataset.palette==="dark"?"dark":"light";
+    this.stage.dataset.view=cfg.layout;
+    this.stage.toggleAttribute("data-fixed-rows",typeof (cfg.grid_options?.rows ?? cfg.layout_options?.grid_rows)==="number");
+    this.board.dataset.run=String(!stop && running===true && special!=="fault");
+    this.board.dataset.heat=String(!stop && !special && heat===true);
+    this.board.dataset.q3=String(!stop && q3===true);
+    if(this.board.dataset.route!==route && route!=="none"){
+      for(const group of this.branches){const p=group.querySelector("."+route+"-in,."+route+"-out");if(p)group.append(p)}
+    }
+    this.board.dataset.route=route;
+    this.stage.dataset.density=cfg.density;
+    this.board.classList.toggle("paused",!cfg.animate);
+    for(const el of this.labels) el.textContent=t(el.dataset.i);
+    const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
+      showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta};
+    for(const el of this.visibility) el.hidden=!visible[el.dataset.option];
+    for(const button of this.controls){
+      const id=src[button.dataset.control]?.id;
+      const entity=hass.states[id];
+      button.disabled=!entity || ["unknown","unavailable"].includes(entity.state) || hass.connection?.connected===false;
+      if(button.disabled)delete button.dataset.entity;
+      else button.dataset.entity=id;
+    }
+    const bar=this.shadowRoot.getElementById("top-bar");
+    const parent=visible.header?bar:this.board;
+    if(this.expandButton.parentElement!==parent)parent.append(this.expandButton);
+    const expanded=this.dialog.open;
+    this.nativeDialog.headerTitle=t("hp");
+    this.fallbackDialog.setAttribute("aria-label",t("hp"));
+    this.fallbackDialog.querySelector("strong").textContent=t("hp");
+    this.fallbackDialog.querySelector("button").setAttribute("aria-label",hass.localize?.("ui.common.close") || t("collapse"));
+    this.expandButton.hidden=expanded || !cfg.show_enlarge;
+    this.expandButton.title=t(expanded?"collapse":"expand");
+    this.expandButton.setAttribute("aria-label",this.expandButton.title);
+    this.expandButton.querySelector("path").setAttribute("d",expanded?"M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6":"M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6");
+    if(cfg.show_updated){
+      const last=sample(hass,src.updated);
+      const valid=Number.isFinite(Date.parse(last?.value));
+      this.updateTime.hidden=!valid;
+      this.missingTime.hidden=valid;
+      this.updateTime.hass=hass;
+      this.updateTime.datetime=valid?last.value:undefined;
+      this.updateTime.title=valid?(hass.formatEntityState?.(last.entity)??last.value):"";
+      if(!customElements.get("ha-relative-time"))this.updateTime.textContent=this.updateTime.title;
+    }
+    if(cfg.show_refresh){
+      const button=hass.states[src.refresh?.id];
+      // An available HA button has state "unknown" until its first press.
+      const available=button && button.state!=="unavailable" && !button.attributes?.restored && hass.connection?.connected!==false;
+      this.refreshButton.disabled=Boolean(this._refreshing || !available);
+      this.refreshButton.title=t(this._refreshing?"refreshing":available?"refresh":"refreshUnavailable");
+      this.refreshButton.setAttribute("aria-label",this.refreshButton.title);
+      this.refreshButton.setAttribute("aria-busy",String(Boolean(this._refreshing)));
+    }
+    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",tank:"q3",delta:"supply"};
+    for(const [key,el] of Object.entries(this.fields)){
+      const id=src[aliases[key]??key]?.id;
+      if(el.textContent!==values[key])el.textContent=values[key];
+      if(id){
+        el.dataset.entity=id;el.tabIndex=0;el.setAttribute("role","button");
+        const entity=hass.states[id];
+        el.title=(entity?.attributes.friendly_name || id)+(key==="pump" && raw?" · "+raw:"");
+        el.setAttribute("aria-label",el.title+" · "+values[key]);
+      }else if(el.hasAttribute("data-entity")){
+        delete el.dataset.entity;el.removeAttribute("tabindex");el.removeAttribute("role");el.removeAttribute("aria-label");el.removeAttribute("title");
+      }
+      el.classList.toggle("active",!stop && ({pump:!special&&running,heat:!special&&heat,tank:q3})[key]===true);
+      el.classList.toggle("waiting",key==="heat" && !stop && !special && !heat && request===true);
+    }
+    this.board.querySelector("svg.scheme").setAttribute("aria-label",t("flowHint"));
+    this.board.querySelector("svg.scheme").setAttribute("role","img");
+    this.board.querySelector("svg.scheme").removeAttribute("aria-hidden");
+    this.board.querySelector("svg.scheme").style.pointerEvents="none";
+    this.notice.hidden=!notice;this.notice.textContent=notice?t(notice):"";
+    this.stage.hidden=!!notice && !Object.keys(src).length;
+  }
+}
+
+function selectField(name, options) {
+  return {name,selector:{select:{mode:"dropdown",options}}};
+}
+function allowedDomains(role) {
+  if(role==="freshness") return ["sensor"];
+  const domains=SOURCES[role].map(source=>source.split(":")[0]);
+  if(MEASUREMENTS.includes(role))domains.push("sensor","number");
+  return [...new Set(domains)];
+}
+
+class ElcoHeatPumpEditor extends DeviceView {
+  constructor() {
+    super();
+    this.attachShadow({mode:"open"}).innerHTML=`
+      <style>
+        :host{display:grid;min-width:0;gap:var(--ha-space-3,12px)}
+        ha-form{display:block;min-width:0}
+      </style>
+      <ha-form data-form="equipment"></ha-form>
+      <ha-form data-form="display"></ha-form>
+      <ha-form data-form="readings"></ha-form>
+      <ha-form data-form="activity"></ha-form>`;
+    this.forms=Object.fromEntries([...this.shadowRoot.querySelectorAll("ha-form")].map(el=>[el.dataset.form,el]));
+    for(const [name,form] of Object.entries(this.forms)) {
+      form.addEventListener("value-changed",event=>this.changed(name,event));
+    }
+  }
+  changed(group,event) {
+    event.stopPropagation();
+    const data=event.detail.value || {};
+    const config={...this._config};
+    if(group==="readings" || group==="activity"){
+      const entities={...config.entities};
+      const roles=group==="readings"?MEASUREMENTS:[...STATUS,"freshness"];
+      for(const role of roles){if(data[role])entities[role]=data[role];else delete entities[role]}
+      if(Object.keys(entities).length)config.entities=entities;else delete config.entities;
+      if(group==="activity"){
+        if(data.stale_minutes>0)config.stale_minutes=Number(data.stale_minutes);else delete config.stale_minutes;
+      }
+    }else if(group==="equipment"){
+      if(data.device_id!==this._sourceDevice){delete config.zone;delete config.entities}
+      else if(Number(data.zone)!==this._zone && data.zone) {
+        config.zone=Number(data.zone);
+        const overrides={...config.entities};
+        for(const key of ["heat","cool","request","roomTarget","circuit","hkTarget"])delete overrides[key];
+        if(Object.keys(overrides).length)config.entities=overrides;else delete config.entities;
+      }
+      if(data.device_id)config.device_id=data.device_id;else delete config.device_id;
+    }else{
+      for(const key of Object.keys(OPTIONS)) if(key in data)config[key]=data[key];
+    }
+    for(const [key,value] of Object.entries(OPTIONS))if(config[key]===value)delete config[key];
+    this.setConfig(config);
+    this.dispatchEvent(new CustomEvent("config-changed",{detail:{config},bubbles:true,composed:true}));
+  }
+  draw(notice) {
+    const hass=this._hass,cfg=this._config,t=translator(hass),device=this._sourceDevice;
+    const choices=this._zones.includes(this._zone)?this._zones:[...this._zones,this._zone].sort((a,b)=>a-b);
+    const structure=JSON.stringify([hass.language,choices,Boolean(cfg.entities?.freshness)]);
+    const icons={display:"mdi:tune",readings:"mdi:thermometer",activity:"mdi:pulse"};
+    for(const [key,form] of Object.entries(this.forms)){
+      form.hass=hass;
+      if(this._structure!==structure) {
+        const options=(name,keys)=>selectField(name,keys.map(value=>({value,label:t(value)})));
+        let fields;
+        if(key==="equipment"){
+          fields=[{name:"device_id",required:true,selector:{device:{filter:{integration:"elco_aerotop"}}}}];
+          if(choices.length>1) fields.push({...selectField("zone",choices.map(z=>({value:String(z),label:t("circuitChoice")+" "+z}))),required:true});
+        }else if(key==="display"){
+          fields=[
+            options("layout",["full","justHeat","justTank"]),
+            {type:"grid",name:"",column_min_width:"160px",schema:[options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"])]},
+            ...["show_outdoor","show_updated","show_refresh","show_enlarge","show_targets","show_delta","show_route","animate"].map(name=>({name,selector:{boolean:{}}})),
+          ];
+          // These choices always have a value. HA reserves its clear button for optional fields.
+          for(const field of [fields[0],...fields[1].schema]) field.required=true;
+        }else{
+          const roles=key==="readings"?MEASUREMENTS:[...STATUS,"freshness"];
+          fields=roles.map(name=>({name,selector:{entity:{filter:{domain:allowedDomains(name),...(name==="freshness"?{device_class:"timestamp"}:{})}}}}));
+          if(key==="activity" && cfg.entities?.freshness) fields.push({name:"stale_minutes",selector:{number:{min:1,max:10080,step:1,mode:"box",unit_of_measurement:"min"}}});
+        }
+        form.schema=key==="equipment"?fields:[{type:"expandable",name:key,flatten:true,icon:icons[key],schema:fields}];
+        form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name);
+      }
+      const data=key==="equipment"?{device_id:device,zone:String(this._zone)}:key==="display"?
+        Object.fromEntries(Object.keys(OPTIONS).map(k=>[k,cfg[k]])):{...cfg.entities,stale_minutes:cfg.stale_minutes??150};
+      const dataKey=JSON.stringify(data);
+      if(form._elcoData!==dataKey){form._elcoData=dataKey;form.data=data}
+    }
+    // Refresh helper text when source readings or mappings change; keep the selectors mounted.
+    const descriptions={};
+    for(const [role,binding] of Object.entries(this._sources)){
+      const entity=hass.states[binding.id],value=sample(hass,binding);
+      let state=t("na");
+      if(value)state=binding.attr?String(value.value):hass.formatEntityState?.(entity)??String(value.value);
+      descriptions[role]=(entity?.attributes.friendly_name || binding.id)+" · "+state;
+    }
+    const roles=[...MEASUREMENTS,...STATUS];
+    const matchSummary=t("sourceStatus")+" · "+roles.filter(k=>this._sources[k]).length+"/"+roles.length+" "+t("matched");
+    const helpKey=JSON.stringify([hass.language,descriptions,notice,matchSummary]);
+    if(this._helpKey!==helpKey){
+      this.forms.equipment.computeHelper=field=>field.name==="device_id"?(notice?t(notice):matchSummary):"";
+      for(const key of ["readings","activity"]){
+        this.forms[key].computeHelper=field=>{
+          if(field.name===key)return t("mapHelp");
+          if(field.name==="freshness")return t("freshHelp");
+          if(field.name==="stale_minutes")return "";
+          return descriptions[field.name]||t("unmapped");
+        };
+      }
+    }
+    this._helpKey=helpKey;this._structure=structure;
+  }
+}
+if(!customElements.get(TYPE))customElements.define(TYPE,ElcoHeatPumpCard);
+if(!customElements.get(TYPE+"-editor"))customElements.define(TYPE+"-editor",ElcoHeatPumpEditor);
+window.customCards ??= [];
+if(!window.customCards.some(card=>card.type===TYPE))window.customCards.push({
+  type:TYPE,name:"ELCO Heat Pump",description:"Heat pump, heating circuit and hot water in one diagram.",preview:true,
+});

@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.0
+
+- Bundle the optional ELCO Heat Pump dashboard card. Select a gateway and circuit,
+  open native controls from the diagram, enlarge the view and customize the header and colors.
+- Add a Flow card setup guide and screenshot. The native dashboard YAML examples
+  remain available for history, diagnostics and individual controls.
+
 ## 0.4.14
 
 - Recognize all 20 reported Galevo EM20 heat-pump mode codes, including booster

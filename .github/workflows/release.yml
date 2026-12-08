@@ -66,7 +66,8 @@ jobs:
       - name: Verify integration ZIP
         run: |
           unzip -t "$RUNNER_TEMP/elco_aerotop.zip"
-          unzip -l "$RUNNER_TEMP/elco_aerotop.zip" | grep -q ' manifest.json$'
+          unzip -p "$RUNNER_TEMP/elco_aerotop.zip" manifest.json | python -m json.tool >/dev/null
+          unzip -p "$RUNNER_TEMP/elco_aerotop.zip" frontend/elco-heat-pump-card.js | cmp - custom_components/elco_aerotop/frontend/elco-heat-pump-card.js
 
       - name: Upload integration ZIP
         env:

@@ -47,9 +47,9 @@ directly to the heat pump over the local network.
 > BSB (`systemType: 5`) and Galevo (`systemType: 3`) can run in the same Home Assistant instance.
 > Add one integration entry per Remocon gateway.
 
-![ELCO Aerotop heating and hot-water dashboard in Home Assistant](docs/images/home-assistant-dashboard.png)
+![ELCO Flow card showing an active heating circuit and an idle hot-water branch](docs/images/elco-flow-card.png)
 
-[Set up a dashboard like this](docs/dashboard.md) · [Copy the BSB Heating YAML](docs/examples/heat-pump-dashboard-bsb.yaml)
+[Add the bundled ELCO Heat Pump card](docs/dashboard.md#add-the-flow-card)
 
 ## What you can do
 
@@ -109,10 +109,10 @@ and enabled or disabled settings.
 
 ## Dashboard example
 
-The [dashboard guide](docs/dashboard.md) includes the [anonymized BSB Heating view](docs/examples/heat-pump-dashboard-bsb.yaml)
-from the screenshot and a [built-in-card example](docs/examples/heat-pump-dashboard.yaml) for
-either controller family. It shows how to add Galevo EM20 status and energy or BSB maintenance
-and annual performance cards. Use your actual entity IDs from the Home Assistant device page.
+After setup, open **Edit dashboard → Add card → ELCO Heat Pump**. Select your gateway
+and heating circuit to see supply, return and tank temperatures together. Tap a circuit
+or hot-water heading to adjust its native controls. The [dashboard guide](docs/dashboard.md)
+explains the flow indicators, display options and optional YAML examples.
 
 ## Annual performance
 
