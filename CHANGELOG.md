@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.6
+
+- Difference ΔT uses the same text color and weight as Room target. Tap Supply or Return to inspect the two measurements used in the calculation.
+- The Maintenance row uses the same chevron as Heating circuit and Hot water. Active maintenance messages appear in bold amber, and the row opens its details even when it shows “None required.”
+
 ## 0.5.5
 
 - Show BSB maintenance messages below **Difference ΔT** in the Flow card. Tap **Maintenance** to see both codes and their priorities in a Home Assistant dialog, including in fullscreen.

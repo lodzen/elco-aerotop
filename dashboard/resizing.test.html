@@ -45,7 +45,10 @@ async function run(){
           show_outdoor:header,show_refresh:header,show_updated:header,palette:"automatic",density:size===8?"compact":"standard"};
         card.style.setProperty("--row-size",fixed?size:8);
         card.setConfig(config);
-        card.hass={...hass,language:w%2?"de":"en",themes:{darkMode:!header}};
+        const hasMessage=size===8;
+        const code=hasMessage?"12:Service":"0:No maintenance required";
+        const codeId="sensor.maintenance_code_1";
+        card.hass={...hass,states:{...states,[codeId]:{...states[codeId],state:code}},language:w%2?"de":"en",themes:{darkMode:!header}};
         await wait();cases++;
         try{
           const box=card.stage.getBoundingClientRect();
@@ -65,9 +68,17 @@ async function run(){
           check(bounds(delta.firstElementChild).bottom<=bounds(maintenance.firstElementChild).top,"maintenance overlaps ΔT");
           check(bounds(maintenance).bottom<=tile.bottom+1 && bounds(maintenance.lastElementChild).right<tile.right,"maintenance outside tile");
           check(bounds(maintenance.firstElementChild).right<bounds(maintenance.lastElementChild).left,"maintenance label overlaps status");
+          const summary=maintenance.lastElementChild,deltaValue=delta.lastElementChild;
+          const css=(el,pseudo)=>frame.contentWindow.getComputedStyle(el,pseudo);
+          const chevron=css(summary,"::after");
+          check(chevron.content==='""' && chevron.borderRightStyle==="solid" && chevron.transform===css(root.querySelector("[data-control=thermostat]"),"::after").transform,"maintenance chevron");
+          check(css(deltaValue).fontWeight==="400" && css(summary).fontWeight===(hasMessage?"700":"400"),"footer weights");
+          check(hasMessage ? css(summary).color!==css(maintenance.firstElementChild).color : css(summary).color===css(maintenance.firstElementChild).color,"maintenance emphasis");
+          opened=null;deltaValue.click();
+          check(opened===null && deltaValue.tabIndex===-1 && !deltaValue.hasAttribute("role"),"calculated ΔT is read-only");
           maintenance.click();
           const maintenanceDialog=root.querySelector("dialog.maintenance-details");
-          check(maintenanceDialog.open && maintenanceDialog.querySelector("[data-detail=code1]").textContent==="0:No maintenance required","maintenance details");
+          check(maintenanceDialog.open && maintenanceDialog.querySelector("[data-detail=code1]").textContent===code,"maintenance details");
           maintenanceDialog.querySelector("button").click();
           if(header){
             const bar=root.querySelector("#top-bar");

@@ -30,7 +30,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .board>.fullscreen-button{position:absolute;top:6%;left:29%;color:var(--elco-ui-muted)}
 .control-heading{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;text-align:start}
 .control-heading:disabled{opacity:1}
-.control-heading[data-entity]::after{content:"";display:inline-block;width:.27em;height:.27em;border:solid var(--elco-ui-muted);border-width:.09em .09em 0 0;transform:translateY(-.1em) rotate(45deg);margin-inline-start:.3em}
+.control-heading[data-entity]::after,.maintenance-row .summary::after{content:"";display:inline-block;width:.27em;height:.27em;border:solid var(--elco-ui-muted);border-width:.09em .09em 0 0;transform:translateY(-.1em) rotate(45deg);margin-inline-start:.3em}
 .card-readings .outside{margin-inline-start:auto;white-space:nowrap}
 .card-readings :is(.update-time,ha-relative-time,.refresh){font:inherit;color:inherit}
 .update-controls{display:inline-flex;align-items:center;gap:var(--action-gap);max-width:100%}
@@ -90,8 +90,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .pumpdelta:has(+.maintenance-row:not([hidden])){top:69%;bottom:18.8%}
 .pumpdelta::before,.maintenance-row::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
 .maintenance-row{background:none;border:0;padding:0;pointer-events:auto;cursor:pointer;font:inherit;text-align:start}
-.maintenance-row .summary::after{content:"›";margin-inline-start:.25em}
-.maintenance-row[data-active] .summary{color:var(--elco-maintenance-ink,#ffca68)}
+.maintenance-row[data-active] .summary{color:var(--elco-maintenance-ink,#ffca68);font-weight:bold}
 :host([data-palette="light"]) .maintenance-row{--elco-maintenance-ink:#825300}
 dialog.maintenance-details{width:min(28rem,92vw);max-height:85dvh;border:0;border-radius:var(--ha-card-border-radius,12px);padding:16px;background:var(--card-background-color,Canvas);color:var(--primary-text-color,CanvasText);font:inherit}
 dialog.maintenance-details::backdrop{background:rgb(0 0 0 / 40%)}
@@ -100,7 +99,6 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 .maintenance-details table{width:100%;border-collapse:collapse;color:var(--primary-text-color,CanvasText)}
 .maintenance-details :is(th,td){text-align:start;vertical-align:top;padding:.5em;border-bottom:1px solid var(--divider-color,#aaa);overflow-wrap:anywhere}
 .pumpdelta>.label:first-child{margin-inline:0;padding:0}
-.pumpdelta strong{color:var(--elco-ui-ink,#f1f5f6)}
 /* Leave the same inset after the return pipe as at the tile's right edge. */
 .heatcopy,.tankcopy{left:67.5%;right:2.4%;transform:translateY(-50%)}
 .heatcopy{top:23.9%}.tankcopy{top:68.5%}
@@ -170,7 +168,7 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 </svg>
 <section class="copy pumphead"><h3 data-i="hp"></h3><span class="state" data-field="pump"></span></section>
 <section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
-<div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><strong class="label" data-field="delta"></strong></div>
+<div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><span class="label" data-field="delta"></span></div>
 <button type="button" class="copy maintenance-row" data-option="maintenance" aria-haspopup="dialog" hidden><span class="label" data-i="maintenance"></span><span class="label summary" data-field="maintenanceSummary"></span></button>
 <section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
 <section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
@@ -748,7 +746,7 @@ class ElcoHeatPumpCard extends DeviceView {
       this.refreshButton.setAttribute("aria-label",this.refreshButton.title);
       this.refreshButton.setAttribute("aria-busy",String(Boolean(this._refreshing)));
     }
-    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",tank:"q3",delta:"supply"};
+    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",tank:"q3"};
     for(const [key,el] of Object.entries(this.fields)){
       const id=src[aliases[key]??key]?.id;
       if(el.textContent!==values[key])el.textContent=values[key];

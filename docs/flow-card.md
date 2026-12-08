@@ -50,7 +50,7 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 ### Maintenance
 
-On BSB gateways with maintenance sensors, the **Maintenance** row appears in the heat pump panel in all three layouts. Tap it to open the Home Assistant dialog with each controller code beside its reported priority. You can also open it in fullscreen and close it to return to the enlarged diagram. The card uses the integration’s existing BSB line 7000 readings without extra polling.
+On BSB gateways with maintenance sensors, the **Maintenance** row appears in the heat pump panel in all three layouts. The row always has a chevron. Active maintenance messages appear in bold amber. Tap the row to open the Home Assistant dialog with each controller code beside its reported priority. You can also open it in fullscreen and close it to return to the enlarged diagram. The card uses the integration’s existing BSB line 7000 readings without extra polling.
 
 | What the row shows | What the controller reported |
 |---|---|
@@ -63,7 +63,7 @@ Under **Edit card → Readings and maintenance**, **Show maintenance status** an
 
 ## Adjust heating and hot water
 
-Tap **Heating circuit ›** to open the selected zone’s thermostat, or **Hot water ›** to open the water-heater controls. A chevron appears when the corresponding control is available. Tap an individual reading to inspect its source entity.
+Tap **Heating circuit ›** to open the selected zone’s thermostat, or **Hot water ›** to open the water-heater controls. A chevron appears when the corresponding control is available. Tap a temperature reading to inspect its source entity. **Difference ΔT** is calculated on the card. Tap **Supply** or **Return** to inspect either measurement.
 
 Use the four-corner **Enlarge** button to open the live diagram in a larger dialog. Select **×** to return to the dashboard. Under **Header and controls**, you can hide the enlarge button or choose whether to show the outdoor temperature, last update and refresh button. Enlarge is on by default.
 
