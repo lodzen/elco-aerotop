@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.4
+
+- Add **Ground heat** to the Flow card’s **Display → Heat pump symbol** selector for ground-source installations. **Fan** is the default.
+- Ground heat shows pump operation with a soft highlight rising along three fixed curves. It follows the card’s colors, animation setting and reduced-motion preference.
+
 ## 0.5.3
 
 - Show the selected thermostat’s Comfort, Reduced, Automatic or Protection mode beside the room target. The card uses the existing thermostat reading and font sizes.

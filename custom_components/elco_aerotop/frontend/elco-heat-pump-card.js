@@ -67,6 +67,14 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .board[data-heat=true] .house-outlet,.board[data-q3=true] .tank-outlet{stroke:var(--elco-ui-return,#66dace)}
 .arrow{visibility:hidden}.board[data-route=heat] .arrow.heat,.board[data-route=tank] .arrow.tank,.board:is([data-route=heat],[data-route=tank]) .arrow.back{visibility:visible}
 @keyframes spin{to{transform:rotate(360deg)}}
+.board:not([data-pump-symbol=clean_horizon]) .horizon,.board[data-pump-symbol=clean_horizon] .rotor{display:none}
+/* Brighten each curve from its base to its tip, keeping its silhouette still. */
+#ground-warmth stop{stop-color:var(--elco-ui-ink,#f1f5f6)}
+@keyframes rising-warmth{0%,100%{stop-opacity:.5}45%{stop-opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+  .board[data-run=true][data-pump-symbol=clean_horizon]:not(.paused) .heat-wave{stroke:url(#ground-warmth)}
+  .board[data-run=true][data-pump-symbol=clean_horizon]:not(.paused) #ground-warmth stop{animation:rising-warmth 4s ease-in-out var(--warmth-delay,0s) infinite}
+}
 .board[data-run=true] .rotor{animation:spin 3s linear infinite}
 .arrow path{animation:travel 1.5s linear infinite}.arrow.back path{animation:travelback 1.5s linear infinite}
 @keyframes travel{0%{transform:translateX(-7px);opacity:0}20%,80%{opacity:1}100%{transform:translateX(15px);opacity:0}}
@@ -134,7 +142,16 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <g class="two-branches branches"><path class="pipe tank-out" d="M587 357a12 12 0 0 1 12 12"></path><path class="pipe heat-out" d="M587 154a12 12 0 0 1 12 12v203"></path></g>
 <g class="one-branch"><path class="pipe heat-in heat-only" d="M319.75 231H463"></path><path class="pipe tank-in tank-only" d="M319.75 231H463"></path><path class="pipe heat-out heat-only" d="M587 271a12 12 0 0 1 12 12v86"></path><path class="pipe tank-out tank-only" d="M587 271a12 12 0 0 1 12 12v86"></path></g>
 <path class="pipe common-out" d="M599 369v101a12 12 0 0 1 -12 12H82a12 12 0 0 1 -12 -12v-23.25"></path>
-<g transform="translate(82 230)"><circle class="frame" r="53"></circle><g class="rotor"><use href="#blades"></use></g></g>
+<g transform="translate(82 230)"><circle class="frame" r="53"></circle><g class="rotor"><use href="#blades"></use></g>
+<g class="frame horizon"><path d="M-39 -14H39"></path>
+<defs><linearGradient id="ground-warmth" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="28" y2="-1">
+  <stop offset="0" style="--warmth-delay:-2s"></stop>
+  <stop offset=".5" style="--warmth-delay:-1s"></stop>
+  <stop offset="1"></stop>
+</linearGradient></defs>
+<path class="heat-wave" d="M-19 28c10 -11 -10 -17 0 -29"></path>
+<path class="heat-wave" d="M0 28c10 -11 -10 -17 0 -29"></path>
+<path class="heat-wave" d="M19 28c10 -11 -10 -17 0 -29"></path></g></g>
 <g class="two-branches arrow heat direction" transform="translate(407 114)"><path d="m-4 -5 6 5-6 5"></path></g>
 <g class="two-branches arrow tank direction" transform="translate(407 317)"><path d="m-4 -5 6 5-6 5"></path></g>
 <g class="one-branch" transform="translate(407 231)"><g class="arrow heat heat-only direction"><path d="m-4 -5 6 5-6 5"></path></g><g class="arrow tank tank-only direction"><path d="m-4 -5 6 5-6 5"></path></g></g>
@@ -149,7 +166,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <ha-dialog class="expanded-view" width="large"></ha-dialog><dialog class="expanded-view"><header><button type="button" autofocus>×</button><strong></strong></header></dialog><div class="notice" role="status" hidden></div>`;
 
 const OPTIONS = Object.freeze({
-  layout: "full", palette: "original", density: "standard", show_outdoor: true,
+  layout: "full", palette: "original", density: "standard", pump_symbol:"fan", show_outdoor: true,
   show_updated: false, show_refresh: false, show_enlarge: true,
   show_targets: true, show_delta: true, animate: true, show_route: true,
 });
@@ -163,6 +180,7 @@ const NAMES = {
   layout:["Darstellung","Equipment to show"],full:["Heizkreis und Warmwasser","Heating circuit and hot water"],justHeat:["Nur Heizkreis","Heating circuit only"],justTank:["Nur Warmwasser","Hot water only"],
   palette:["Farbschema","Color scheme"],original:["Original","Original"],automatic:["Automatisch","Automatic"],light:["Hell","Light"],dark:["Dunkel","Dark"],
   density:["Schriftgröße","Text size"],standard:["Standard","Standard"],compact:["Kompakt","Compact"],
+  pump_symbol:["Wärmepumpensymbol","Heat pump symbol"],fan:["Lüfterrad","Fan"],clean_horizon:["Erdwärme","Ground heat"],
   show_outdoor:["Außentemperatur anzeigen","Show outdoor temperature"],
   show_updated:["Letzte Aktualisierung anzeigen","Show last updated"],
   show_refresh:["Aktualisieren-Schaltfläche anzeigen","Show refresh button"],
@@ -193,7 +211,7 @@ const NAMES = {
   freshness:["Zeitpunkt der letzten erfolgreichen Abfrage (optional)","Last successful sample timestamp (optional)"],
   stale_minutes:["Maximales Datenalter","Maximum reading age"],
   freshHelp:["Nur mit Zeitstempel-Entität. Das Aktualisierungsintervall der Integration berücksichtigen.","Requires a sample timestamp entity. Allow for the integration’s polling interval."],
-  flowHint:["Pfeile zeigen den erwarteten Wasserweg. Q3 meldet den Schaltbefehl. Das Lüfterrad zeigt den Wärmepumpenbetrieb.","Arrows show the expected water path. Q3 reports an output command. The fan symbol represents heat pump operation."],
+  flowHint:["Pfeile zeigen den erwarteten Wasserweg. Q3 meldet den Schaltbefehl. Das Wärmepumpensymbol zeigt den Betrieb an.","Arrows show the expected water path. Q3 reports an output command. The heat pump symbol shows operation."],
 };
 function translator(hass) {
   const de = (hass?.language || hass?.locale?.language || "en").toLowerCase().startsWith("de");
@@ -606,6 +624,7 @@ class ElcoHeatPumpCard extends DeviceView {
     this.toggleAttribute("data-ha-dark",hass.themes?.darkMode===true);
     this.style.colorScheme=this.dataset.palette==="dark"?"dark":"light";
     this.stage.dataset.view=cfg.layout;
+    this.board.dataset.pumpSymbol=cfg.pump_symbol;
     this.stage.toggleAttribute("data-fixed-rows",typeof (cfg.grid_options?.rows ?? cfg.layout_options?.grid_rows)==="number");
     this.board.dataset.run=String(!stop && running===true && special!=="fault");
     this.board.dataset.heat=String(!stop && !special && heat===true);
@@ -754,6 +773,7 @@ class ElcoHeatPumpEditor extends DeviceView {
           fields=[
             options("layout",["full","justHeat","justTank"]),
             {type:"grid",name:"",column_min_width:"160px",schema:[options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"])]},
+            {...options("pump_symbol",["fan","clean_horizon"]),required:true},
             ...["show_outdoor","show_updated","show_refresh","show_enlarge","show_targets","show_delta","show_route","animate"].map(name=>({name,selector:{boolean:{}}})),
           ];
           // These choices always have a value. HA reserves its clear button for optional fields.

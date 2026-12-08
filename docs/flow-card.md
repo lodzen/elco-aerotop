@@ -27,7 +27,7 @@ Read the coil inside each symbol first. It shows what that part of the system re
 | Colored coil inside the house | The selected heating circuit reports active. It can remain active while the heat pump is idle. |
 | Colored coil inside the tank | The controller has switched on its domestic hot-water output (Q3). This indicates a command to the actuator. Actual valve position, water flow and heat transfer into the tank are not verified. |
 | Gray connecting pipes | The card has no single expected route to draw, or route display is disabled. Gray alone does not establish that water has stopped moving. |
-| Spinning fan | The controller reports compressor operation, or the heat-pump running signal is on. The symbol does not measure fan speed. |
+| Spinning fan or rising highlight | The controller reports compressor operation, or the heat-pump running signal is on. **Ground heat** shows a soft highlight rising along three fixed curves below a level ground line. Both symbols use the same operating signal. |
 
 With current, consistent readings, normal heating operation and **Show expected water path** enabled, the full diagram behaves as follows.
 
@@ -44,9 +44,9 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 **Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank shows **Hot-water output on (Q3)**, **Hot-water output off (Q3)** or **Hot-water output unknown (Q3)** according to the controller’s output command. An unavailable temperature reads **N/A**.
 
-**Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. Q3 can still highlight the tank coil. The fan can still turn during cooling or defrost if operation is reported. A fault stops it. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
+**Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. Q3 can still highlight the tank coil. Either heat pump symbol can animate during cooling or defrost if operation is reported. The symbol is still when the pump is idle or reports a fault. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 
-**Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the fan. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
+**Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the symbol animation. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
 
 ## Adjust heating and hot water
 
@@ -61,6 +61,7 @@ Use the four-corner **Enlarge** button to open the live diagram in a larger dial
 | Equipment to show | **Heating circuit and hot water** is the default. Choose **Heating circuit only** or **Hot water only** for a single branch. Each card follows one selected heating circuit. |
 | Color scheme | **Original** (default) uses a light background with dark blue-gray equipment panels, as pictured above. **Automatic** follows the current Home Assistant light or dark setting. **Light** and **Dark** keep the chosen appearance when Home Assistant switches modes. |
 | Text size | **Standard** is the default. **Compact** reduces the text size within the same diagram. |
+| Heat pump symbol | In **Edit card → Display**, choose **Fan** (default) or **Ground heat** (**Erdwärme** in German). Choose Ground heat for a borehole, horizontal collector or groundwater system. Both symbols use the same ring size, line width and theme color in every layout. |
 | Header and controls | **Show outdoor temperature** and **Show enlarge button** are on by default. **Show last updated** and **Show refresh button** are off by default. Refresh requests new readings through the selected gateway’s refresh button. |
 | Temperatures | Target temperatures and **Difference ΔT** are visible by default. Each can be hidden independently. ΔT is heat-pump supply minus return. |
 | Water path and motion | **Show expected water path** and **Enable animations** are on by default. Turn off the path to leave the external pipes gray while retaining coil status. Turn off animations for a stationary diagram. |

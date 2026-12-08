@@ -135,6 +135,10 @@ test("editor uses native peer panels, typed selectors, conditional fields and st
   const palettes=forms.display.schema[0].schema[1].schema[0].selector.select.options;
   assert.deepEqual(Array.from(palettes,option=>option.value),["original","automatic","light","dark"]);
   assert.equal(palettes.find(option=>option.value==="automatic").label,"Automatic");
+  const symbol=()=>forms.display.schema[0].schema.find(field=>field.name==="pump_symbol");
+  assert.equal(symbol().required,true);
+  assert.equal(forms.display.data.pump_symbol,"fan");
+  assert.deepEqual(Array.from(symbol().selector.select.options,o=>o.value),["fan","clean_horizon"]);
   assert.ok(filters.domain.includes("sensor"));
   const oldSchema=forms.display.schema;
   const enlarge=forms.display.schema[0].schema.find(field=>field.name==="show_enlarge");
@@ -148,6 +152,7 @@ test("editor uses native peer panels, typed selectors, conditional fields and st
   assert.equal(forms.activity.schema[0].schema.at(-1).name,"stale_minutes");
   assert.equal(forms.equipment.schema[1].name,"zone");
   assert.equal(forms.display.computeLabel(forms.display.schema[0]),"Anzeige");
+  assert.equal(forms.display.computeLabel(symbol()),"Wärmepumpensymbol");
   assert.equal(forms.display.computeLabel(enlarge),"Vergrößern-Schaltfläche anzeigen");
   assert.equal(forms.display.schema[0].schema[1].schema[0].selector.select.options.find(option=>option.value==="automatic").label,"Automatisch");
 });
@@ -195,6 +200,32 @@ test("a theme-only HA update repaints the same Automatic card",()=>{
     assert.equal(card.dataset.palette,expected);
     assert.equal(card.style.colorScheme,expected);
   }
+});
+
+test("the selected symbol follows the card across layouts, themes, density and run state",()=>{
+  const card=makeCard();
+  const {hass,sources}=fixture();
+  const base={entities:Object.fromEntries(Object.entries(sources).map(([role,entry])=>[role,entry.id]))};
+  const classes=new Map();
+  card.board.classList.toggle=(name,value)=>classes.set(name,value);
+  for(const palette of ["original","automatic","light","dark"])for(const darkMode of [false,true]){
+    card.hass={...hass,themes:{darkMode}};
+    for(const layout of ["full","justHeat","justTank"])for(const density of ["standard","compact"]){
+      for(const pump_symbol of ["fan","clean_horizon"])for(const animate of [false,true]){
+        card.setConfig({...base,layout,density,palette,pump_symbol,animate});
+        assert.equal(card.board.dataset.pumpSymbol,pump_symbol);
+        assert.equal(card.dataset.palette,api.resolvedPalette(palette,darkMode));
+        assert.equal(card.stage.dataset.view,layout);
+        assert.equal(card.stage.dataset.density,density);
+        assert.equal(classes.get("paused"),!animate);
+        assert.equal(card.board.dataset.run,"true");
+      }
+    }
+  }
+  card.hass={...hass,states:{...hass.states,"sensor.run":state("off"),"sensor.controller":state("No request")}};
+  assert.equal(card.board.dataset.run,"false");
+  card.setConfig(base);
+  assert.equal(card.board.dataset.pumpSymbol,"fan");
 });
 
 test("header uses the coordinator timestamp and only presses the selected gateway refresh button",async()=>{

@@ -56,7 +56,9 @@ See the heat pump, heating circuit and hot-water tank in one diagram. Follow the
 
 After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
 
-[Card setup and controls](docs/flow-card.md) · [What the pipe colors, fan and operating states mean](docs/flow-card.md#colors-and-operating-states)
+In **Edit card → Display → Heat pump symbol**, choose **Fan** (default) or **Ground heat** for a ground-source installation such as the AQUATOP S. When the pump runs, a soft highlight rises along three fixed curves beneath the ground line.
+
+[Card setup and controls](docs/flow-card.md) · [What the pipe colors, symbols and operating states mean](docs/flow-card.md#colors-and-operating-states)
 
 ## What you can do
 
