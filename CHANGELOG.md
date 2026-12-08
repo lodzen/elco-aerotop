@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.1
+
+- Refresh the integration and README icon with a larger centered fan and evenly spaced grille.
+- Add a dedicated Flow card guide explaining pipe colors and operating states, and keep the optional dashboard examples in their own guide.
+
 ## 0.5.0
 
 - Bundle the optional ELCO Heat Pump dashboard card. Select a gateway and circuit,
