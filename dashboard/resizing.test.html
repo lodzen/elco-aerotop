@@ -48,6 +48,9 @@ async function run(){
         await wait();cases++;
         try{
           const box=card.stage.getBoundingClientRect();
+          const ink=selector=>getComputedStyle(root.querySelector(selector)).color;
+          check(ink(".pumpnumbers .hot")===ink(".heatcopy [data-i=flow]"),"supply label colors differ");
+          check(ink(".heatcopy [data-i=flow]")!==ink(".tankcopy [data-i=storage]"),"supply label lost its accent");
           check(!card.stage.hasAttribute("title"),"diagram-wide hover tooltip");
           check(root.querySelector("svg.scheme").getAttribute("aria-label"),"missing diagram description");
           check(box.width>0 && box.right<=w+1,"horizontal overflow");

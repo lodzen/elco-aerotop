@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.2
+
+- Align the Flow card’s four-blade fan with the integration icon, preserving its size and rotation speed.
+- Smooth the orange-to-turquoise transition inside both coils. Active pipes and arrows use consistent colors in all four schemes, with deeper text accents in Light.
+- Apply the same supply label color to the heat pump and heating circuit.
+
 ## 0.5.1
 
 - Refresh the integration and README icon with a larger centered fan and evenly spaced grille.

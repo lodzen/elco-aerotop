@@ -1,0 +1,114 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ELCO operating mode checks</title>
+<pre id="report">Running…</pre>
+<script src="../custom_components/elco_aerotop/frontend/elco-heat-pump-card.js"></script>
+<script type="module">
+const card=document.createElement("elco-heat-pump-card");
+document.body.append(card);
+const keys=["run","heat","request","q3","controller","mode","online","freshness"];
+const bindings=Object.fromEntries(keys.map(k=>[k,"sensor."+k]));
+const entities=Object.fromEntries(Object.values(bindings).map(id=>[id,{entity_id:id,unique_id:"fixture_"+id,platform:"elco_aerotop",device_id:"fixture"}]));
+const connection={connected:true};
+const base={run:"on",heat:"on",request:"off",q3:"off",controller:"Compressor 1 on",mode:"heating",online:"on",freshness:new Date().toISOString()};
+const scenarios=[];
+function add(name,inputs,route,house,tank,spin,pump,heat,tankLabel,options={}) {
+  scenarios.push({name,inputs,route,house,tank,spin,pump,heat,tankLabel,options});
+}
+const on="Compressor on", idle="Heat pump idle",active="Active",standby="Standby",qOff="DHW output Q3 off",qOn="DHW output Q3 on";
+for(const run of [false,true]) for(const h of [false,true]) for(const q of [false,true]){
+  const flag=b=>b?"on":"off";
+  add("run/heat/Q3 "+[run,h,q],{run:flag(run),controller:run?"Compressor 1 on":"Standby",heat:flag(h),q3:flag(q)},run&&h!==q?(h?"heat":"tank"):"none",h,q,run,run?on:idle,h?active:standby,q?qOn:qOff);
+}
+add("demand only",{run:"off",controller:"Standby",heat:"off",request:"on"},"none",false,false,false,idle,"Demand",qOff);
+add("unknown circuit",{heat:"unavailable",q3:"on"},"none",false,true,true,on,"Unknown",qOn);
+add("unknown Q3",{q3:"unavailable"},"none",true,false,true,on,active,"Q3 unknown");
+add("contradictory running signals",{run:"off"},"none",true,false,false,"Unknown",active,qOff);
+add("unrecognized controller",{controller:"123"},"none",true,false,true,"Heat pump running",active,qOff);
+add("missing run and controller",{run:"unavailable",controller:"unknown"},"none",true,false,false,"Unknown",active,qOff);
+for(const [name,inputs,status] of [["gateway offline",{online:"off"},"Offline"],["stale sample",{freshness:"2000-01-01"},"Stale"],["invalid timestamp",{freshness:"unknown"},"Stale"]]){
+  add(name,{...inputs,q3:"on"},"none",false,false,false,status,status,status);
+}
+add("route disabled",{},"none",true,false,true,on,active,qOff,{show_route:false});
+add("motion disabled",{},"heat",true,false,true,on,active,qOff,{animate:false});
+const modes=["off","standby","cooling","heating","booster_heating","booster_cooling","rating_heating_mode","rating_cooling_mode","freeze_protection","defrost","high_temperature_protection","timeguard","system_fail","hard_system_fail","pump_down","soft_fail_mode","rating_only_fan","defrost","cascade_heating","cascade_cooling"];
+for(const [code,mode] of modes.entries()){
+  const special=/cooling/.test(mode)?"Cooling":mode==="defrost"?"Defrost":mode.includes("fail")?"Fault":"";
+  const heating=["heating","rating_heating_mode","booster_heating","cascade_heating"].includes(mode);
+  add("EM20 "+code+" "+mode,{mode},heating?"heat":"none",!special,false,special!=="Fault",special||on,active,qOff);
+}
+let cases=0;
+const failures=[];
+for(const [palette,darkMode] of [["original",false],["original",true],["light",false],["light",true],["dark",false],["dark",true],["automatic",false],["automatic",true]]) for(const layout of ["full","justHeat","justTank"]) for(const s of scenarios){
+  const states=Object.fromEntries(Object.entries({...base,...s.inputs}).map(([k,state])=>[bindings[k],{state,attributes:{}}]));
+  card.setConfig({device_id:"fixture",entities:bindings,palette,layout,...s.options});
+  card.hass={entities,states,connection,callWS:async()=>entities,language:"en",themes:{darkMode}};
+  await Promise.resolve();
+  await Promise.resolve();
+  const root=card.shadowRoot;
+  const style=sel=>getComputedStyle(root.querySelector(sel));
+  const check=(v,description)=>{if(!v)throw Error(description)};
+  cases++;
+  try{
+    const route=(layout==="justTank"&&s.route==="heat")||(layout==="justHeat"&&s.route==="tank")?"none":s.route;
+    for(const [role,label] of [["pump",s.pump],["heat",s.heat],["tank",s.tankLabel]]){
+      check(root.querySelector('[data-field='+role+']').textContent===label,role+" status");
+    }
+    check(card.dataset.palette===(palette==="automatic"?(darkMode?"dark":"light"):palette),"resolved palette");
+    check(style(".house-coil").stroke.includes("url")===s.house,"house coil");
+    check(style(".tank-coil").stroke.includes("url")===s.tank,"tank coil");
+    const hot="rgb(248, 180, 126)",cool="rgb(102, 218, 206)";
+    check(style("#gradient stop").stopColor===hot&&style("#gradient stop:last-child").stopColor===cool,"coil gradient");
+    const gradient=root.querySelector("#gradient");
+    check(gradient.y1.baseVal.value===gradient.y2.baseVal.value &&
+      gradient.x1.baseVal.value===86 && gradient.x2.baseVal.value===24 &&
+      style("#gradient stop:nth-child(3)").stopColor==="rgb(197, 197, 197)","horizontal fade through neutral");
+    for(const coil of ["house","tank"]){
+      const box=root.querySelector("."+coil+"-coil-shape").getBBox();
+      const enabled=coil==="house"?s.house:s.tank;
+      check((style("."+coil+"-inlet").stroke===hot)===enabled &&
+        (style("."+coil+"-outlet").stroke===cool)===enabled,"solid bends");
+      check(box.width===124 && box.height===40,"continuous coil footprint");
+    }
+    check((style(".common-in").stroke===hot)===(route!=="none")&&(style(".common-out").stroke===cool)===(route!=="none"),"shared pipes");
+    for(const dest of ["heat","tank"]){
+      check((style("."+dest+"-in").stroke===hot)===(route===dest),"supply branch");
+      check((style("."+dest+"-out").stroke===cool)===(route===dest),"return branch");
+      check((style(".arrow."+dest).visibility==="visible")===(route===dest),"arrow");
+    }
+    check(style(".arrow.back").visibility===(route==="none"?"hidden":"visible"),"return arrow");
+    check((style(".rotor").animationName==="spin")===s.spin,"fan");
+    check(root.querySelectorAll('#blades use[href="#blade"]').length===4,"four blades");
+    check(root.querySelector("#blades circle").r.baseVal.value===8 &&
+      root.querySelector(".scheme circle.frame").getBBox().width===106,"hub and ring size");
+    if(s.spin)check(style(".rotor").animationDuration==="3s" &&
+      style(".rotor").animationTimingFunction==="linear","rotation speed");
+    if(s.options.animate===false)check(style(".rotor").animationPlayState==="paused"&&style(".arrow path").animationPlayState==="paused","paused motion");
+    check(style(".pumpnumbers .hot").color===style(".heatcopy [data-i=flow]").color,"supply label");
+    const light=card.dataset.palette==="light";
+    const supplyInk=light?"rgb(165, 74, 16)":hot;
+    const returnInk=light?"rgb(0, 110, 102)":cool;
+    const activeInk=light?"rgb(39, 105, 89)":"rgb(149, 223, 207)";
+    const muted=style(".secondary").color;
+    check(style(".hot").color===supplyInk && style(".cool").color===returnInk,"temperature label accents");
+    check(style(".direction.heat").stroke===hot && style(".direction.tank").stroke===hot &&
+      style(".direction.back").stroke===cool,"supply and return arrows");
+    check(style(".frame").stroke===style("#blades").fill && style(".frame").stroke===style(".reading").color,"fan, outlines and readings");
+    check(style(".pumpdelta strong").color===style(".reading").color && style(".tankcopy .label").color===muted,"neutral readings");
+    const header=style("#top-bar").color;
+    check(style(".outside").color===header && style(".update-time").color===header &&
+      style(".refresh svg").fill===header && style(".fullscreen-button svg").stroke===header,"header controls");
+    for (const [field,active,waiting] of [
+      ["pump",s.pump===on||s.pump==="Heat pump running",false],
+      ["heat",s.house,s.heat==="Demand"],["tank",s.tank,false]
+    ]) check(style('[data-field='+field+']').color===(active?activeInk:waiting?supplyInk:muted),field+" status color");
+    const inactiveInk=light?"rgb(158, 158, 158)":card.dataset.palette==="dark"?"rgb(170, 170, 170)":"rgb(144, 161, 168)";
+    for(const [branch,enabled] of [["house",s.house],["tank",s.tank]]) {
+      if(!enabled) check(style("."+branch+"-coil").stroke===inactiveInk,"inactive coil");
+    }
+    check(style(".common-in").stroke===(route==="none"?inactiveInk:hot) &&
+      style(".common-out").stroke===(route==="none"?inactiveInk:cool),"shared pipe colors");
+  }catch(e){failures.push([palette,darkMode,layout,s.name,e.message])}
+}
+document.querySelector("#report").textContent=JSON.stringify({cases,scenarios:scenarios.length,failures:failures.length,examples:failures.slice(0,6)});
+</script>

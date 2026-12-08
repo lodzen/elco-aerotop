@@ -63,6 +63,8 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .board[data-heat=true]{--house-stroke:url(#gradient)}
 .board[data-q3=true]{--tank-stroke:url(#gradient)}
 .house-coil{stroke:var(--house-stroke,var(--elco-ui-idle,#61747c))}.tank-coil{stroke:var(--tank-stroke,var(--elco-ui-idle,#61747c))}
+.board[data-heat=true] .house-inlet,.board[data-q3=true] .tank-inlet{stroke:var(--elco-ui-supply,#f8b47e)}
+.board[data-heat=true] .house-outlet,.board[data-q3=true] .tank-outlet{stroke:var(--elco-ui-return,#66dace)}
 .arrow{visibility:hidden}.board[data-route=heat] .arrow.heat,.board[data-route=tank] .arrow.tank,.board:is([data-route=heat],[data-route=tank]) .arrow.back{visibility:visible}
 @keyframes spin{to{transform:rotate(360deg)}}
 .board[data-run=true] .rotor{animation:spin 3s linear infinite}
@@ -110,12 +112,18 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <span class="outside" data-option="showOutdoor"><span data-i="outside"></span> <span data-field="outside"></span></span><button type="button" class="fullscreen-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button></div>
 <div class="board" id="board">
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
-<path id="blade" d="M-5 -9C-28 -18 -27 -41 -5 -44Q7 -46 7 -39C2 -29 0 -18 3 -12Z"></path>
-<g id="blades" fill="var(--elco-ui-ink,#f1f5f6)"><use href="#blade"></use><use href="#blade" transform="rotate(120)"></use><use href="#blade" transform="rotate(240)"></use><circle r="8"></circle></g>
-<linearGradient id="gradient" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--elco-ui-supply,#f8b47e)"></stop><stop offset="1" stop-color="var(--elco-ui-return,#66dace)"></stop></linearGradient>
+<path id="blade" transform="scale(1.0024963)" d="M-5 -9C-24 -16 -26 -37 -7 -43Q6 -47 7 -39C2 -29 0 -18 3 -12Z"></path>
+<g id="blades" fill="var(--elco-ui-ink,#f1f5f6)"><use href="#blade"></use><use href="#blade" transform="rotate(90)"></use><use href="#blade" transform="rotate(180)"></use><use href="#blade" transform="rotate(270)"></use><circle r="8"></circle></g>
+<linearGradient id="gradient" gradientUnits="userSpaceOnUse" x1="86" y1="0" x2="24" y2="0">
+  <stop stop-color="var(--elco-ui-supply,#f8b47e)"></stop>
+  <stop offset=".12" stop-color="#f4b588"></stop>
+  <stop offset=".5" stop-color="#c5c5c5"></stop>
+  <stop offset=".88" stop-color="#6dd8cd"></stop>
+  <stop offset="1" stop-color="var(--elco-ui-return,#66dace)"></stop>
+</linearGradient>
 <g id="house"><path class="frame" d="M0 67V30L54 0L108 30V107 M108 119V153Q108 156 105 156H3Q0 156 0 153V79"></path>
-<path class="pipe house-coil" d="M0 73H86a10 10 0 0 1 0 20H24a10 10 0 0 0 0 20H124"></path></g>
-<g id="vessel"><rect class="frame" width="108" height="150" rx="31"></rect><path class="pipe tank-coil" d="M0 53H86a10 10 0 0 1 0 20H24a10 10 0 0 0 0 20H124"></path></g>
+<g class="house-coil-shape"><path class="pipe house-inlet" d="M0 73H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe house-outlet" d="M24.25 93H24a10 10 0 0 0 0 20H124"></path><path class="pipe house-coil" d="M86 93H24"></path></g></g>
+<g id="vessel"><rect class="frame" width="108" height="150" rx="31"></rect><g class="tank-coil-shape"><path class="pipe tank-inlet" d="M0 53H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe tank-outlet" d="M24.25 73H24a10 10 0 0 0 0 20H124"></path><path class="pipe tank-coil" d="M86 73H24"></path></g></g>
 </defs></svg>
 <svg class="scheme" viewBox="0 0 920 500" aria-hidden="true">
 <rect class="tile" x="1" y="16" width="318" height="430" rx="20"></rect><rect class="tile heat-only equipment" x="427" y="16" width="492" height="207" rx="20"></rect><rect class="tile tank-only equipment" x="427" y="239" width="492" height="207" rx="20"></rect>
@@ -133,7 +141,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <section class="copy pumphead"><h3 data-i="hp"></h3><span class="state" data-field="pump"></span></section>
 <section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
 <div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><strong class="label" data-field="delta"></strong></div>
-<section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
+<section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
 <section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="label" data-i="storage"></div><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
 </div></ha-card></div>
 <ha-dialog class="expanded-view" width="large"></ha-dialog><dialog class="expanded-view"><header><button type="button" autofocus>×</button><strong></strong></header></dialog><div class="notice" role="status" hidden></div>`;
@@ -385,7 +393,10 @@ template.content.querySelector("style").textContent += `
   :host([data-palette="light"]) {
     --elco-ui-panel:#fff; --elco-ui-tile:#e5e5e5;
     --elco-ui-ink:#212121; --elco-ui-muted:#727272; --elco-ui-line:rgba(0,0,0,.12);
-    --elco-ui-idle:#9e9e9e; --elco-ui-supply:#a54a10; --elco-ui-return:#00766e; --elco-ui-active:#009ac7
+    --elco-ui-idle:#9e9e9e; --elco-ui-supply:#a54a10; --elco-ui-return:#006e66; --elco-ui-active:#276959
+  }
+  :host([data-palette="light"]) .board > svg {
+    --elco-ui-supply:#f8b47e; --elco-ui-return:#66dace
   }
   /* Use the former Home Assistant scheme's theme values when the host is light.
      Fixed Light keeps its light surfaces and text when the surrounding dashboard is dark. */
@@ -394,7 +405,6 @@ template.content.querySelector("style").textContent += `
     --elco-ui-tile:var(--secondary-background-color,#e5e5e5);
     --elco-ui-ink:var(--primary-text-color,#212121); --elco-ui-muted:var(--secondary-text-color,#727272);
     --elco-ui-line:var(--divider-color,rgba(0,0,0,.12)); --elco-ui-idle:var(--state-inactive-color,#9e9e9e);
-    --elco-ui-active:var(--primary-color,#009ac7)
   }`;
 
 class DeviceView extends HTMLElement {
