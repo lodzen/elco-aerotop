@@ -44,9 +44,8 @@ The integration uses the structured JSON endpoints behind Remocon.net. It is a *
 integration, so it requires internet access and a working Remocon.net account; it does not connect
 directly to the heat pump over the local network.
 
-> [!NOTE]
-> BSB (`systemType: 5`) and Galevo (`systemType: 3`) can run in the same Home Assistant instance.
-> Add one integration entry per Remocon gateway.
+BSB (`systemType: 5`) and Galevo (`systemType: 3`) can run in the same Home Assistant instance.
+Add one integration entry per Remocon gateway.
 
 ## Included dashboard card
 
