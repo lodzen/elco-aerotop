@@ -20,7 +20,8 @@ async function run(){
   const samples={heat_pump_flow_temperature:42.1,heat_pump_return_temperature:34.3,heat_pump_flow_setpoint:37.5,
     zone_1_heating_flow_temperature:42,zone_1_desired_temperature:23,outside_temperature:-6.1,dhw_current_temperature:48.8,
     heat_pump_running:"on",zone_1_heating_active:"on",dhw_output_active:"off",last_successful_update:new Date().toISOString(),
-    zone_1_thermostat:"auto",domestic_hot_water:"auto",refresh:"unknown"};
+    zone_1_thermostat:"auto",domestic_hot_water:"auto",refresh:"unknown",
+    maintenance_code_1:"0:No maintenance required",maintenance_priority_1:0,maintenance_code_2:"0",maintenance_priority_2:0};
   const entities={},states={};
   for(const [key,value] of Object.entries(samples)){
     const domain=({zone_1_thermostat:"climate",domestic_hot_water:"water_heater",refresh:"button"})[key] ||
@@ -57,6 +58,17 @@ async function run(){
           check(!fixed || box.height<=size*64-8+2,"fixed slot height "+box.height);
           check(button.hidden===!enabled,"enlarge visibility");
           check(root.querySelector("#top-bar").hidden===!header,"header visibility");
+          const maintenance=root.querySelector(".maintenance-row"),delta=root.querySelector(".pumpdelta");
+          const tile=root.querySelector("rect.tile").getBoundingClientRect();
+          const bounds=el=>el.getBoundingClientRect();
+          check(bounds(delta.firstElementChild).top>=bounds(root.querySelector(".pumpnumbers")).bottom,"ΔT overlaps readings");
+          check(bounds(delta.firstElementChild).bottom<=bounds(maintenance.firstElementChild).top,"maintenance overlaps ΔT");
+          check(bounds(maintenance).bottom<=tile.bottom+1 && bounds(maintenance.lastElementChild).right<tile.right,"maintenance outside tile");
+          check(bounds(maintenance.firstElementChild).right<bounds(maintenance.lastElementChild).left,"maintenance label overlaps status");
+          maintenance.click();
+          const maintenanceDialog=root.querySelector("dialog.maintenance-details");
+          check(maintenanceDialog.open && maintenanceDialog.querySelector("[data-detail=code1]").textContent==="0:No maintenance required","maintenance details");
+          maintenanceDialog.querySelector("button").click();
           if(header){
             const bar=root.querySelector("#top-bar");
             if(enabled){

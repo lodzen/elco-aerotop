@@ -5,7 +5,7 @@
 Install or update ELCO Aerotop, restart Home Assistant, then reload the dashboard.
 Choose **Edit dashboard → Add card → ELCO Heat Pump**. Select the ELCO device if
 you have multiple gateways and choose the heating circuit if more than one is available.
-The editor matches entities for that device and circuit automatically. Under **Display**,
+The editor matches entities for that device and circuit automatically. Under **Equipment to show**,
 choose the full diagram, heating only or hot water only. **Automatic** follows the Home
 Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
 
@@ -48,27 +48,45 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 **Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the symbol animation. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
 
+### Maintenance
+
+On BSB gateways with maintenance sensors, the **Maintenance** row appears in the heat pump panel in all three layouts. Tap it to open the Home Assistant dialog with each controller code beside its reported priority. You can also open it in fullscreen and close it to return to the enlarged diagram. The card uses the integration’s existing BSB line 7000 readings without extra polling.
+
+| What the row shows | What the controller reported |
+|---|---|
+| **None required** | Both maintenance codes are zero. |
+| **1 message** or **2 messages** in amber | One or both codes are positive. Each confirmed message counts, even when the other code is unavailable. Tap the row for the full readings. |
+| **Unknown** | At least one code is missing or unreadable, and neither code confirms a message. |
+| **Offline** or **Stale** | The card’s connection or freshness check applies. The dialog shows **N/A** for the readings until current data is available. |
+
+Under **Edit card → Readings and maintenance**, **Show maintenance status** and **Show temperature difference (ΔT)** are independent. If the selected gateway has no matching maintenance entities, the card omits the row.
+
 ## Adjust heating and hot water
 
 Tap **Heating circuit ›** to open the selected zone’s thermostat, or **Hot water ›** to open the water-heater controls. A chevron appears when the corresponding control is available. Tap an individual reading to inspect its source entity.
 
-Use the four-corner **Enlarge** button to open the live diagram in a larger dialog. Select **×** to return to the dashboard. Under **Edit card → Display**, you can hide the enlarge button or choose whether to show the outdoor temperature, last update and refresh button. Enlarge is on by default.
+Use the four-corner **Enlarge** button to open the live diagram in a larger dialog. Select **×** to return to the dashboard. Under **Header and controls**, you can hide the enlarge button or choose whether to show the outdoor temperature, last update and refresh button. Enlarge is on by default.
 
 ## Configure the card
 
-| Display setting | Choices and defaults |
+Choose the device, heating circuit (when available), and equipment at the top. Expand **Diagram appearance** for colors, text size, the pump symbol, the water path, and animations. **Header and controls** contains the top-bar settings. **Readings and maintenance** controls the target temperatures, ΔT, and maintenance row.
+
+| Editor setting | Choices and defaults |
 |---|---|
 | Equipment to show | **Heating circuit and hot water** is the default. Choose **Heating circuit only** or **Hot water only** for a single branch. Each card follows one selected heating circuit. |
 | Color scheme | **Original** (default) uses a light background with dark blue-gray equipment panels, as pictured above. **Automatic** follows the current Home Assistant light or dark setting. **Light** and **Dark** keep the chosen appearance when Home Assistant switches modes. |
 | Text size | **Standard** is the default. **Compact** reduces the text size within the same diagram. |
-| Heat pump symbol | In **Edit card → Display**, choose **Fan** (default) or **Ground heat** (**Erdwärme** in German). Choose Ground heat for a borehole, horizontal collector or groundwater system. Both symbols use the same ring size, line width and theme color in every layout. |
+| Heat pump symbol | Under **Diagram appearance**, choose **Fan** (default) or **Ground heat** (**Erdwärme** in German). Choose Ground heat for a borehole, horizontal collector or groundwater system. Both symbols use the same ring size, line width and theme color in every layout. |
 | Header and controls | **Show outdoor temperature** and **Show enlarge button** are on by default. **Show last updated** and **Show refresh button** are off by default. Refresh requests new readings through the selected gateway’s refresh button. |
 | Temperatures | Target temperatures and **Difference ΔT** are visible by default. Each can be hidden independently. ΔT is heat-pump supply minus return. |
+| Maintenance | **Show maintenance status** is on by default for gateways with matching entities. Toggle it independently of **Show temperature difference (ΔT)**. |
 | Water path and motion | **Show expected water path** and **Enable animations** are on by default. Turn off the path to leave the external pipes gray while retaining coil status. Turn off animations for a stationary diagram. |
 
 On a **Sections** dashboard, the recommended size is **Full width × Fit to content**. This lets the diagram scale with the available width. For a fixed allocation, the card offers 12 columns × 5 rows, or 8 rows at full width.
 
 Under **Temperature sources** or **Operating status sources**, select an entity to override an automatic match. Clear that field to restore automatic matching. **Show last updated** displays the integration’s last successful update. To enable **Stale** detection, separately select **Last successful sample timestamp** under **Operating status sources**, then set **Maximum reading age** to allow for your polling interval. The default is 150 minutes.
+
+For a missing or unexpected reading, expand its source section to inspect the matched entity and its value. **Heat pump operating mode** is optional on gateways that expose a separate mode sensor.
 
 ## Migrate from the manual preview
 

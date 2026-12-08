@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../custom_components/elco_aerotop/frontend/elco-heat-pump-card.js"), "utf8");
 const env = {
-  clearTimeout, setTimeout,
+  clearTimeout, setTimeout, CustomEvent,
   document: { createElement: () => ({content:{querySelector:()=>({textContent:""})}}) },
   HTMLElement: class {}, customElements:{get:()=>null,define(){}},window:{},
 };
@@ -119,42 +119,58 @@ test("Sections offers adaptive width or one section, with a single fixed-height 
   }
 });
 
-test("editor uses native peer panels, typed selectors, conditional fields and stable form instances",()=>{
-  const forms=Object.fromEntries(["equipment","display","readings","activity"].map(key=>[key,{}]));
-  const context={forms,_config:{...api.OPTIONS},_hass:{language:"en",states:{}},_zone:1,_zones:[1],_sources:{}};
-  const draw=()=>api.ElcoHeatPumpEditor.prototype.draw.call(context,"");
-  draw();
-  assert.equal(forms.equipment.schema[0].selector.device.filter.integration,"elco_aerotop");
-  assert.equal(forms.equipment.schema.length,1);
-  for(const name of ["display","readings","activity"]){
-    const [panel]=forms[name].schema;
-    assert.equal(panel.type,"expandable");assert.equal(panel.flatten,true);
-    assert.equal(panel.schema.some(field=>field.type==="expandable"),false);
+test("native editor groups every display option once and preserves existing settings on edits",()=>{
+  const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
+  const config={...api.OPTIONS,palette:"dark",pump_symbol:"clean_horizon",layout:"justHeat",show_delta:false,
+    show_refresh:true,device_id:"sample",zone:2,entities:{circuit:"sensor.custom",supply:"sensor.pump",freshness:"sensor.time"},stale_minutes:90};
+  Object.assign(editor,{form:{},_config:config,_sourceDevice:"sample",_zone:2,_zones:[1,2],_sources:{},
+    _hass:{language:"en",states:{}}});
+  editor.draw("");
+  const form=editor.form, schema=form.schema;
+  assert.equal(form.computeHelper({name:"device_id"}),"");
+  assert.match(form.computeHelper({name:"mode"}),/^Optional/);
+  editor._sources={mode:{id:"sensor.pump_mode"}};
+  editor.draw("");
+  assert.equal(form.computeHelper({name:"device_id"}),"");
+  assert.match(form.computeHelper({name:"mode"}),/sensor\.pump_mode/);
+  for(const [notice,helper] of [["choose","Select an ELCO device in the card editor."],["missingDevice","The selected device is unavailable."],["registryError","Could not load entity mappings."],["loading",""]]){
+    editor.draw(notice);
+    assert.equal(form.computeHelper({name:"device_id"}),helper);
   }
-  const filters=forms.readings.schema[0].schema[0].selector.entity.filter;
-  const palettes=forms.display.schema[0].schema[1].schema[0].selector.select.options;
-  assert.deepEqual(Array.from(palettes,option=>option.value),["original","automatic","light","dark"]);
-  assert.equal(palettes.find(option=>option.value==="automatic").label,"Automatic");
-  const symbol=()=>forms.display.schema[0].schema.find(field=>field.name==="pump_symbol");
-  assert.equal(symbol().required,true);
-  assert.equal(forms.display.data.pump_symbol,"fan");
-  assert.deepEqual(Array.from(symbol().selector.select.options,o=>o.value),["fan","clean_horizon"]);
-  assert.ok(filters.domain.includes("sensor"));
-  const oldSchema=forms.display.schema;
-  const enlarge=forms.display.schema[0].schema.find(field=>field.name==="show_enlarge");
-  assert.ok(enlarge.selector.boolean);
-  assert.equal(forms.display.data.show_enlarge,true);
-  assert.equal(forms.display.computeLabel(enlarge),"Show enlarge button");
-  draw();assert.equal(oldSchema,forms.display.schema);
-  assert.equal(forms.activity.schema[0].schema.some(field=>field.name==="stale_minutes"),false);
-  context._config.entities={freshness:"sensor.sample_time"};context._zones=[1,2];
-  context._hass.language="de";draw();
-  assert.equal(forms.activity.schema[0].schema.at(-1).name,"stale_minutes");
-  assert.equal(forms.equipment.schema[1].name,"zone");
-  assert.equal(forms.display.computeLabel(forms.display.schema[0]),"Anzeige");
-  assert.equal(forms.display.computeLabel(symbol()),"Wärmepumpensymbol");
-  assert.equal(forms.display.computeLabel(enlarge),"Vergrößern-Schaltfläche anzeigen");
-  assert.equal(forms.display.schema[0].schema[1].schema[0].selector.select.options.find(option=>option.value==="automatic").label,"Automatisch");
+  editor._sources={};
+  assert.deepEqual(Array.from(schema,f=>f.name),["device_id","zone","layout","appearance","headerControls","visibleReadings","readings","activity"]);
+  assert.equal(schema[0].selector.device.filter.integration,"elco_aerotop");
+  const groups=schema.slice(3);
+  assert.ok(groups.every(panel=>panel.type==="expandable" && panel.flatten));
+  const names=panel=>Array.from(panel.schema,f=>f.name);
+  assert.deepEqual(names(groups[0]),["palette","density","pump_symbol","show_route","animate"]);
+  assert.deepEqual(names(groups[1]),["show_outdoor","show_updated","show_refresh","show_enlarge"]);
+  assert.deepEqual(names(groups[2]),["show_targets","show_delta","show_maintenance"]);
+  assert.ok([...groups[0].schema.slice(3),...groups[1].schema,...groups[2].schema].every(f=>f.selector.boolean));
+  assert.equal(form.data.show_delta,false);
+  assert.equal(form.data.pump_symbol,"clean_horizon");
+  assert.ok(groups[3].schema[0].selector.entity.filter.domain.includes("sensor"));
+  assert.equal(groups[4].schema.at(-1).name,"stale_minutes");
+  editor.draw("");assert.equal(form.schema,schema);
+  editor._hass.language="de";editor.draw("");
+  assert.equal(form.computeLabel(form.schema[3]),"Diagrammdarstellung");
+  assert.equal(form.computeLabel(form.schema[5]),"Messwerte und Wartung");
+  let saved;
+  editor.setConfig=value=>{saved=value};
+  editor.dispatchEvent=()=>{};
+  const edit=changes=>editor.changed({stopPropagation(){},detail:{value:{...form.data,...changes}}});
+  edit({show_maintenance:false});
+  assert.equal(saved.show_maintenance,false);assert.equal(saved.show_delta,false);assert.equal(saved.show_refresh,true);
+  assert.equal(saved.layout,"justHeat");assert.equal(saved.pump_symbol,"clean_horizon");assert.equal(saved.palette,"dark");
+  assert.deepEqual({...saved.entities},config.entities);assert.equal(saved.stale_minutes,90);
+  edit({layout:"justTank"});assert.equal(saved.layout,"justTank");assert.equal(saved.zone,2);
+  edit({zone:"1"});assert.equal(saved.zone,1);assert.equal(saved.entities.circuit,undefined);assert.equal(saved.entities.supply,"sensor.pump");
+  edit({device_id:"other"});assert.equal(saved.entities,undefined);assert.equal(saved.zone,undefined);
+  edit({freshness:undefined});assert.equal(saved.entities.freshness,undefined);assert.equal(saved.stale_minutes,undefined);
+  editor._zones=[2];editor._config={...api.OPTIONS};editor.draw("");
+  assert.equal(form.schema.some(f=>f.name==="zone"),false);
+  assert.equal(form.schema.at(-1).schema.some(f=>f.name==="stale_minutes"),false);
+  edit({animate:false});assert.equal(saved.device_id,undefined);assert.equal(saved.zone,undefined);
 });
 
 function makeCard(){
@@ -166,11 +182,67 @@ function makeCard(){
     board:{dataset:{},classList:{toggle(){}},querySelector:()=>svg,append(){}},
     labels:[],visibility:["header","updated","refresh","showOutdoor"].map(option=>({dataset:{option}})),fields:{},branches:[],
     controls:[],shadowRoot:{getElementById:()=>({append(){}})},dialog:{open:false},nativeDialog:{},
+    maintenanceButton:{toggleAttribute(){}},nativeMaintenance:{},fallbackMaintenance:{open:false},maintenanceFields:[],
     fallbackDialog:{setAttribute(){},querySelector:()=>svg},
     expandButton:{setAttribute(){},querySelector:()=>svg},updateTime:{},missingTime:{},refreshButton:{setAttribute(){}},
   });
   return card;
 }
+
+test("maintenance follows the gateway, handles partial or stale readings and respects independent switches",async()=>{
+  const card=makeCard();
+  const ids=["maintenance_code_1","maintenance_priority_1","maintenance_code_2","maintenance_priority_2"];
+  const registry=Object.fromEntries(ids.map((key,i)=>{
+    const id="sensor.renamed_"+i;
+    return [id,{entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"}];
+  }));
+  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  const summary={dataset:{},hasAttribute:()=>false,classList:{toggle(){}}};
+  card.fields={maintenanceSummary:summary};
+  card.maintenanceFields=["code1","priority1","code2","priority2"].map(detail=>({dataset:{detail}}));
+  card.visibility=["spread","maintenance"].map(option=>({dataset:{option}}));
+  card.setConfig({device_id:"example"});card.hass=hass;
+  await card._record.promise;
+  function update(first,second){
+    hass.states=Object.fromEntries([first,"0",second,"2"].map((value,i)=>["sensor.renamed_"+i,state(value)]));
+    card.hass=hass;
+  }
+  for(const [a,b,expected] of [
+    ["0:No maintenance required","0","None required"],["0","unknown","Unknown"],
+    ["unavailable","unparsed message","Unknown"],["12:Service","unknown","1 message"],
+    ["0","12:Service","1 message"],["12:Service","7","2 messages"],
+  ]){
+    update(a,b);assert.equal(summary.textContent,expected);
+  }
+  assert.deepEqual(card.maintenanceFields.map(el=>el.textContent),["12:Service","0","7","2"]);
+  card.hass={...hass,connection:{connected:false}};
+  await card._record.promise;
+  assert.equal(summary.textContent,"Offline");
+  assert.deepEqual(card.maintenanceFields.map(el=>el.textContent),Array(4).fill("N/A"));
+  card.hass=hass;
+  for(const show_delta of [false,true])for(const show_maintenance of [false,true]){
+    card.setConfig({device_id:"example",show_delta,show_maintenance});
+    assert.deepEqual(card.visibility.map(el=>el.hidden),[!show_delta,!show_maintenance]);
+  }
+  card.setConfig({device_id:"missing"});assert.equal(card.visibility[1].hidden,true);
+});
+
+test("maintenance opens the same live table in the HA dialog or the browser fallback",()=>{
+  const card=makeCard();
+  card.maintenanceTable={};
+  card.fallbackMaintenance.append=el=>assert.equal(el,card.maintenanceTable);
+  card.fallbackMaintenance.showModal=()=>{card.fallbackMaintenance.open=true};
+  card.openMaintenance();
+  assert.equal(card.fallbackMaintenance.open,true);
+  const get=env.customElements.get;
+  try{
+    env.customElements.get=name=>name==="ha-dialog";
+    card.nativeMaintenance.append=el=>assert.equal(el,card.maintenanceTable);
+    card.fallbackMaintenance.showModal=()=>assert.fail("native dialog is available");
+    card.openMaintenance();
+    assert.equal(card.nativeMaintenance.open,true);
+  }finally{env.customElements.get=get}
+});
 
 test("fullscreen moves the live diagram into the dialog and restores it on exit",()=>{
   const card=makeCard(),actions=[];

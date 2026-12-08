@@ -86,8 +86,19 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .state,.secondary,.label,.card-readings > span{font-size:var(--detail);line-height:1.32;font-variant-numeric:tabular-nums}.state{display:block;margin-top:.35em}
 .state.active{color:var(--elco-ui-active,#95dfcf)}.state.waiting{color:var(--elco-ui-supply,#f8b47e)}.reading{font-size:var(--reading);line-height:1.12;font-weight:650;letter-spacing:-.025em;color:var(--elco-ui-reading-ink,#f2f7f8)}
 .pumphead{top:8%;left:3%}.pumpnumbers{left:18.7%;width:14%;top:30%}.pumpnumbers .space{margin-top:1.2cqw}
-.pumpdelta{top:77%;bottom:10.8%;left:3%;width:29%;display:flex;align-items:center;justify-content:space-between;}
-.pumpdelta::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
+.pumpdelta,.maintenance-row{top:77%;bottom:10.8%;left:3%;width:29%;display:flex;align-items:center;justify-content:space-between;}
+.pumpdelta:has(+.maintenance-row:not([hidden])){top:69%;bottom:18.8%}
+.pumpdelta::before,.maintenance-row::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
+.maintenance-row{background:none;border:0;padding:0;pointer-events:auto;cursor:pointer;font:inherit;text-align:start}
+.maintenance-row .summary::after{content:"›";margin-inline-start:.25em}
+.maintenance-row[data-active] .summary{color:var(--elco-maintenance-ink,#ffca68)}
+:host([data-palette="light"]) .maintenance-row{--elco-maintenance-ink:#825300}
+dialog.maintenance-details{width:min(28rem,92vw);max-height:85dvh;border:0;border-radius:var(--ha-card-border-radius,12px);padding:16px;background:var(--card-background-color,Canvas);color:var(--primary-text-color,CanvasText);font:inherit}
+dialog.maintenance-details::backdrop{background:rgb(0 0 0 / 40%)}
+dialog.maintenance-details header{display:flex;align-items:center;justify-content:space-between}
+dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:pointer;font:inherit;min-width:44px;height:44px}
+.maintenance-details table{width:100%;border-collapse:collapse;color:var(--primary-text-color,CanvasText)}
+.maintenance-details :is(th,td){text-align:start;vertical-align:top;padding:.5em;border-bottom:1px solid var(--divider-color,#aaa);overflow-wrap:anywhere}
 .pumpdelta>.label:first-child{margin-inline:0;padding:0}
 .pumpdelta strong{color:var(--elco-ui-ink,#f1f5f6)}
 /* Leave the same inset after the return pipe as at the tile's right edge. */
@@ -160,18 +171,26 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <section class="copy pumphead"><h3 data-i="hp"></h3><span class="state" data-field="pump"></span></section>
 <section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
 <div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><strong class="label" data-field="delta"></strong></div>
+<button type="button" class="copy maintenance-row" data-option="maintenance" aria-haspopup="dialog" hidden><span class="label" data-i="maintenance"></span><span class="label summary" data-field="maintenanceSummary"></span></button>
 <section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
 <section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
-</div></ha-card></div>
+</div></ha-card>
+<ha-dialog class="maintenance-details"></ha-dialog>
+<dialog class="maintenance-details" aria-labelledby="maintenance-title"><header><strong id="maintenance-title" data-i="maintenance"></strong><form method="dialog"><button type="submit" data-i="close"></button></form></header>
+<table><thead><tr><th scope="col" data-i="message"></th><th scope="col" data-i="code"></th><th scope="col" data-i="priority"></th></tr></thead><tbody>
+<tr><th scope="row">1</th><td data-detail="code1"></td><td data-detail="priority1"></td></tr>
+<tr><th scope="row">2</th><td data-detail="code2"></td><td data-detail="priority2"></td></tr>
+</tbody></table></dialog></div>
 <ha-dialog class="expanded-view" width="large"></ha-dialog><dialog class="expanded-view"><header><button type="button" autofocus>×</button><strong></strong></header></dialog><div class="notice" role="status" hidden></div>`;
 
 const OPTIONS = Object.freeze({
   layout: "full", palette: "original", density: "standard", pump_symbol:"fan", show_outdoor: true,
   show_updated: false, show_refresh: false, show_enlarge: true,
-  show_targets: true, show_delta: true, animate: true, show_route: true,
+  show_targets: true, show_delta: true, show_maintenance: true, animate: true, show_route: true,
 });
 const NAMES = {
-  zone:["Heizkreis","Heating circuit"], display:["Anzeige","Display"],
+  zone:["Heizkreis","Heating circuit"],appearance:["Diagrammdarstellung","Diagram appearance"],
+  headerControls:["Kopfzeile und Bedienelemente","Header and controls"],visibleReadings:["Messwerte und Wartung","Readings and maintenance"],
   mapHelp:["Die Karte ordnet Entitäten automatisch zu. Leere eine Auswahl, um die automatische Zuordnung wiederherzustellen.","The card matches entities automatically. Clear a selection to restore the automatic match."],
   choose:["Bitte im Karteneditor ein ELCO-Gerät auswählen.","Select an ELCO device in the card editor."],
   missingDevice:["Das ausgewählte Gerät ist nicht verfügbar.","The selected device is unavailable."],
@@ -190,6 +209,9 @@ const NAMES = {
   refreshing:["Aktualisierung läuft","Requesting refresh"], refreshError:["Aktualisierung fehlgeschlagen","Refresh failed"],
   refreshUnavailable:["Aktualisieren nicht verfügbar","Refresh unavailable"],
   show_targets:["Solltemperaturen anzeigen","Show target temperatures"],show_delta:["Spreizung (ΔT) anzeigen","Show temperature difference (ΔT)"],
+  show_maintenance:["Wartungsstatus anzeigen","Show maintenance status"],maintenance:["Wartung","Maintenance"],
+  noneRequired:["Kein Bedarf","None required"],oneMessage:["1 Meldung","1 message"],twoMessages:["2 Meldungen","2 messages"],
+  message:["Meldung","Message"],code:["Code","Code"],priority:["Priorität","Priority"],close:["Schließen","Close"],
   animate:["Animationen aktivieren","Enable animations"],show_route:["Erwarteten Wasserweg anzeigen","Show expected water path"],
   hp:["Wärmepumpe","Heat pump"],hc:["Heizkreis","Heating circuit"],dhw:["Warmwasser","Hot water"],
   outside:["Außen","Outdoor"],flow:["Vorlauf","Supply"],ret:["Rücklauf","Return"],
@@ -206,7 +228,8 @@ const NAMES = {
   controller:["Reglerstatus","Controller status"],run:["Wärmepumpe läuft","Heat pump running"],heat:["Heizkreis aktiv","Circuit active"],
   request:["Wärmeanforderung","Circuit demand"],q3:["Trinkwasser-Stellglied Q3","DHW output Q3"],cool:["Kühlkreis aktiv","Cooling active"],
   mode:["Betriebszustand der Wärmepumpe","Heat pump operating mode"],online:["Gateway online","Gateway online"],
-  sourceStatus:["Datenquellen","Data sources"],matched:["zugeordnet","matched"],circuitChoice:["Heizkreis","Circuit"],
+  circuitChoice:["Heizkreis","Circuit"],
+  optionalMode:["Optional. Nur bei Gateways mit eigenem Sensor für den Betriebszustand.","Optional. Used when the gateway provides a separate operating-mode sensor."],
   sourceDevice:["Wärmepumpengerät","Heat pump device"],unmapped:["Automatische Zuordnung fehlt","No automatic match"],
   freshness:["Zeitpunkt der letzten erfolgreichen Abfrage (optional)","Last successful sample timestamp (optional)"],
   stale_minutes:["Maximales Datenalter","Maximum reading age"],
@@ -233,6 +256,8 @@ const SOURCES = {
   cool:["binary_sensor:zone_{z}_cooling_active","climate:zone_{z}_thermostat:hvac_action"],
   mode:["sensor:heat_pump_mode"], online:["binary_sensor:gateway_online"], freshness:[],
   updated:["sensor:last_successful_update"], refresh:["button:refresh"],
+  code1:["sensor:maintenance_code_1"], priority1:["sensor:maintenance_priority_1"],
+  code2:["sensor:maintenance_code_2"], priority2:["sensor:maintenance_priority_2"],
 };
 const MEASUREMENTS = ["outside","supply","returnTemp","wpTarget","circuit","hkTarget","roomTarget","water","waterTarget"];
 const STATUS = ["controller","run","heat","request","q3","mode","cool","online"];
@@ -317,6 +342,22 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+function maintenanceStatus(hass, sources, stop) {
+  const readings = {};
+  const roles = ["code1", "priority1", "code2", "priority2"];
+  for (const role of roles) readings[role] = stop ? null : sample(hass, sources[role])?.value;
+  // The controller can send either a bare code or a code followed by localized text.
+  const codes = [readings.code1, readings.code2].map(value => {
+    const match = /^(\d+)(?:\s*:.*)?$/u.exec(String(value ?? "").trim());
+    return match ? Number(match[1]) : null;
+  });
+  const count = codes.filter(code => code > 0).length;
+  let summary = "unknown";
+  if (codes.every(code => code === 0)) summary = "noneRequired";
+  if (count === 1) summary = "oneMessage";
+  if (count === 2) summary = "twoMessages";
+  return { available: roles.some(role => sources[role]), readings, summary: stop || summary, count };
 }
 function roomMode(hass, thermostat) {
   const climate = sample(hass, thermostat)?.entity;
@@ -506,8 +547,19 @@ class ElcoHeatPumpCard extends DeviceView {
     this.labels=[...root.querySelectorAll("[data-i]")];
     this.visibility=[...root.querySelectorAll("[data-option]")];
     this.branches=[...root.querySelectorAll(".branches")];
-    this.nativeDialog=root.querySelector("ha-dialog");
-    this.fallbackDialog=root.querySelector("dialog");
+    this.nativeDialog=root.querySelector("ha-dialog.expanded-view");
+    this.fallbackDialog=root.querySelector("dialog.expanded-view");
+    this.nativeMaintenance=root.querySelector("ha-dialog.maintenance-details");
+    this.fallbackMaintenance=root.querySelector("dialog.maintenance-details");
+    this.maintenanceTable=this.fallbackMaintenance.querySelector("table");
+    this.maintenanceButton=root.querySelector(".maintenance-row");
+    this.maintenanceFields=root.querySelectorAll("[data-detail]");
+    this.maintenanceButton.addEventListener("click",()=>this.openMaintenance());
+    this.nativeMaintenance.addEventListener("closed",event=>{
+      if(event.target!==this.nativeMaintenance)return;
+      this.nativeMaintenance.open=false;
+      if(!this.maintenanceButton.hidden)this.maintenanceButton.focus();
+    });
     this.dialog=this.fallbackDialog;
     this.nativeDialog.addEventListener("closed",event=>{
       if(event.target===this.nativeDialog && this.stage.parentElement===this.nativeDialog)this.setExpanded(false);
@@ -552,6 +604,15 @@ class ElcoHeatPumpCard extends DeviceView {
     }
   }
   disconnectedCallback() { clearTimeout(this._ageTimer); this._observer?.disconnect(); this._snapshot=null; }
+  openMaintenance() {
+    if(customElements.get("ha-dialog")){
+      this.nativeMaintenance.append(this.maintenanceTable);
+      this.nativeMaintenance.open=true;
+    }else{
+      this.fallbackMaintenance.append(this.maintenanceTable);
+      this.fallbackMaintenance.showModal();
+    }
+  }
   setExpanded(expand) {
     if(expand && !this._config?.show_enlarge)return;
     if(expand){
@@ -608,6 +669,7 @@ class ElcoHeatPumpCard extends DeviceView {
     };
     const f=numeric("supply"),r=numeric("returnTemp");
     const {stop,special,running,heat,request,q3,route,directOn,raw,conflict}=signals;
+    const maintenance=maintenanceStatus(hass,src,stop);
     const pump=stop?t(stop):special?t(special):conflict?t("unknown"):directOn?t("on"):
       running!==null?t(running?"running":"idle"):raw || t("unknown");
     const values={
@@ -615,6 +677,7 @@ class ElcoHeatPumpCard extends DeviceView {
       tank:stop?t(stop):t(q3===true?"qOn":q3===false?"qOff":"qUnknown"),
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
+      maintenanceSummary:t(maintenance.summary),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
     const mode = !stop && numeric("roomTarget") !== null && roomMode(hass, src.thermostat);
@@ -637,8 +700,16 @@ class ElcoHeatPumpCard extends DeviceView {
     this.board.classList.toggle("paused",!cfg.animate);
     for(const el of this.labels) el.textContent=t(el.dataset.i);
     const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
-      showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta};
+      showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta,
+      maintenance:cfg.show_maintenance && maintenance.available};
     for(const el of this.visibility) el.hidden=!visible[el.dataset.option];
+    this.maintenanceButton.toggleAttribute("data-active",maintenance.count>0);
+    this.nativeMaintenance.headerTitle=t("maintenance");
+    if(!visible.maintenance){
+      this.nativeMaintenance.open=false;
+      if(this.fallbackMaintenance.open)this.fallbackMaintenance.close();
+    }
+    for(const el of this.maintenanceFields)el.textContent=maintenance.readings[el.dataset.detail] ?? t("na");
     for(const button of this.controls){
       const id=src[button.dataset.control]?.id;
       const entity=hass.states[id];
@@ -714,43 +785,33 @@ function allowedDomains(role) {
 class ElcoHeatPumpEditor extends DeviceView {
   constructor() {
     super();
-    this.attachShadow({mode:"open"}).innerHTML=`
-      <style>
-        :host{display:grid;min-width:0;gap:var(--ha-space-3,12px)}
-        ha-form{display:block;min-width:0}
-      </style>
-      <ha-form data-form="equipment"></ha-form>
-      <ha-form data-form="display"></ha-form>
-      <ha-form data-form="readings"></ha-form>
-      <ha-form data-form="activity"></ha-form>`;
-    this.forms=Object.fromEntries([...this.shadowRoot.querySelectorAll("ha-form")].map(el=>[el.dataset.form,el]));
-    for(const [name,form] of Object.entries(this.forms)) {
-      form.addEventListener("value-changed",event=>this.changed(name,event));
-    }
+    this.form=document.createElement("ha-form");
+    this.attachShadow({mode:"open"}).append(this.form);
+    this.form.addEventListener("value-changed",event=>this.changed(event));
   }
-  changed(group,event) {
+  changed(event) {
     event.stopPropagation();
-    const data=event.detail.value || {};
+    const data=event.detail.value;
     const config={...this._config};
-    if(group==="readings" || group==="activity"){
-      const entities={...config.entities};
-      const roles=group==="readings"?MEASUREMENTS:[...STATUS,"freshness"];
-      for(const role of roles){if(data[role])entities[role]=data[role];else delete entities[role]}
-      if(Object.keys(entities).length)config.entities=entities;else delete config.entities;
-      if(group==="activity"){
-        if(data.stale_minutes>0)config.stale_minutes=Number(data.stale_minutes);else delete config.stale_minutes;
-      }
-    }else if(group==="equipment"){
-      if(data.device_id!==this._sourceDevice){delete config.zone;delete config.entities}
-      else if(Number(data.zone)!==this._zone && data.zone) {
-        config.zone=Number(data.zone);
-        const overrides={...config.entities};
-        for(const key of ["heat","cool","request","roomTarget","circuit","hkTarget"])delete overrides[key];
-        if(Object.keys(overrides).length)config.entities=overrides;else delete config.entities;
-      }
+    const entities={...config.entities};
+    for(const key of Object.keys(OPTIONS))config[key]=data[key];
+    for(const role of [...MEASUREMENTS,...STATUS,"freshness"]){
+      if(data[role])entities[role]=data[role];else delete entities[role];
+    }
+    if(data.device_id!==this._sourceDevice){
       if(data.device_id)config.device_id=data.device_id;else delete config.device_id;
+      delete config.zone;
+      delete config.entities;
     }else{
-      for(const key of Object.keys(OPTIONS)) if(key in data)config[key]=data[key];
+      if(data.zone && Number(data.zone)!==this._zone){
+        config.zone=Number(data.zone);
+        for(const key of ["heat","cool","request","roomTarget","circuit","hkTarget"])delete entities[key];
+      }
+      if(Object.keys(entities).length)config.entities=entities;else delete config.entities;
+    }
+    if(!data.freshness && this._config.entities?.freshness)delete config.stale_minutes;
+    else if(data.freshness && Number(data.stale_minutes)!==(config.stale_minutes??150)){
+      if(data.stale_minutes>0)config.stale_minutes=Number(data.stale_minutes);else delete config.stale_minutes;
     }
     for(const [key,value] of Object.entries(OPTIONS))if(config[key]===value)delete config[key];
     this.setConfig(config);
@@ -759,38 +820,37 @@ class ElcoHeatPumpEditor extends DeviceView {
   draw(notice) {
     const hass=this._hass,cfg=this._config,t=translator(hass),device=this._sourceDevice;
     const choices=this._zones.includes(this._zone)?this._zones:[...this._zones,this._zone].sort((a,b)=>a-b);
-    const structure=JSON.stringify([hass.language,choices,Boolean(cfg.entities?.freshness)]);
-    const icons={display:"mdi:tune",readings:"mdi:thermometer",activity:"mdi:pulse"};
-    for(const [key,form] of Object.entries(this.forms)){
-      form.hass=hass;
-      if(this._structure!==structure) {
-        const options=(name,keys)=>selectField(name,keys.map(value=>({value,label:t(value)})));
-        let fields;
-        if(key==="equipment"){
-          fields=[{name:"device_id",required:true,selector:{device:{filter:{integration:"elco_aerotop"}}}}];
-          if(choices.length>1) fields.push({...selectField("zone",choices.map(z=>({value:String(z),label:t("circuitChoice")+" "+z}))),required:true});
-        }else if(key==="display"){
-          fields=[
-            options("layout",["full","justHeat","justTank"]),
-            {type:"grid",name:"",column_min_width:"160px",schema:[options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"])]},
-            {...options("pump_symbol",["fan","clean_horizon"]),required:true},
-            ...["show_outdoor","show_updated","show_refresh","show_enlarge","show_targets","show_delta","show_route","animate"].map(name=>({name,selector:{boolean:{}}})),
-          ];
-          // These choices always have a value. HA reserves its clear button for optional fields.
-          for(const field of [fields[0],...fields[1].schema]) field.required=true;
-        }else{
-          const roles=key==="readings"?MEASUREMENTS:[...STATUS,"freshness"];
-          fields=roles.map(name=>({name,selector:{entity:{filter:{domain:allowedDomains(name),...(name==="freshness"?{device_class:"timestamp"}:{})}}}}));
-          if(key==="activity" && cfg.entities?.freshness) fields.push({name:"stale_minutes",selector:{number:{min:1,max:10080,step:1,mode:"box",unit_of_measurement:"min"}}});
-        }
-        form.schema=key==="equipment"?fields:[{type:"expandable",name:key,flatten:true,icon:icons[key],schema:fields}];
-        form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name);
-      }
-      const data=key==="equipment"?{device_id:device,zone:String(this._zone)}:key==="display"?
-        Object.fromEntries(Object.keys(OPTIONS).map(k=>[k,cfg[k]])):{...cfg.entities,stale_minutes:cfg.stale_minutes??150};
-      const dataKey=JSON.stringify(data);
-      if(form._elcoData!==dataKey){form._elcoData=dataKey;form.data=data}
+    const language=hass.language || hass.locale?.language || "en";
+    const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness)]);
+    this.form.hass=hass;
+    if(this._structure!==structure){
+      const options=(name,keys)=>({...selectField(name,keys.map(value=>({value,label:t(value)}))),required:true});
+      const switches=names=>names.map(name=>({name,selector:{boolean:{}}}));
+      const panel=(name,icon,schema)=>({type:"expandable",name,icon,flatten:true,schema});
+      const sources=roles=>roles.map(name=>({name,selector:{entity:{filter:{
+        domain:allowedDomains(name),...(name==="freshness"?{device_class:"timestamp"}:{})
+      }}}}));
+      const equipment=[{name:"device_id",required:true,selector:{device:{filter:{integration:"elco_aerotop"}}}}];
+      if(choices.length>1)equipment.push({...selectField("zone",choices.map(z=>({value:String(z),label:t("circuitChoice")+" "+z}))),required:true});
+      const activity=sources([...STATUS,"freshness"]);
+      if(cfg.entities?.freshness)activity.push({name:"stale_minutes",selector:{number:{min:1,max:10080,step:1,mode:"box",unit_of_measurement:"min"}}});
+      this.form.schema=[
+        ...equipment,options("layout",["full","justHeat","justTank"]),
+        panel("appearance","mdi:palette-outline",[
+          options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"]),
+          options("pump_symbol",["fan","clean_horizon"]),...switches(["show_route","animate"])
+        ]),
+        panel("headerControls","mdi:tune",switches(["show_outdoor","show_updated","show_refresh","show_enlarge"])),
+        panel("visibleReadings","mdi:thermometer",switches(["show_targets","show_delta","show_maintenance"])),
+        panel("readings","mdi:thermometer-lines",sources(MEASUREMENTS)),
+        panel("activity","mdi:pulse",activity),
+      ];
+      this.form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name);
     }
+    const data={...Object.fromEntries(Object.keys(OPTIONS).map(k=>[k,cfg[k]])),...cfg.entities,
+      device_id:device,zone:String(this._zone),stale_minutes:cfg.stale_minutes??150};
+    const dataKey=JSON.stringify(data);
+    if(this._dataKey!==dataKey){this._dataKey=dataKey;this.form.data=data}
     // Refresh helper text when source readings or mappings change; keep the selectors mounted.
     const descriptions={};
     for(const [role,binding] of Object.entries(this._sources)){
@@ -800,18 +860,16 @@ class ElcoHeatPumpEditor extends DeviceView {
       descriptions[role]=(entity?.attributes.friendly_name || binding.id)+" · "+state;
     }
     const roles=[...MEASUREMENTS,...STATUS];
-    const matchSummary=t("sourceStatus")+" · "+roles.filter(k=>this._sources[k]).length+"/"+roles.length+" "+t("matched");
-    const helpKey=JSON.stringify([hass.language,descriptions,notice,matchSummary]);
+    const helpKey=JSON.stringify([language,descriptions,notice]);
     if(this._helpKey!==helpKey){
-      this.forms.equipment.computeHelper=field=>field.name==="device_id"?(notice?t(notice):matchSummary):"";
-      for(const key of ["readings","activity"]){
-        this.forms[key].computeHelper=field=>{
-          if(field.name===key)return t("mapHelp");
-          if(field.name==="freshness")return t("freshHelp");
-          if(field.name==="stale_minutes")return "";
-          return descriptions[field.name]||t("unmapped");
-        };
-      }
+      this.form.computeHelper=field=>{
+        if(field.name==="device_id")return notice && notice!=="loading"?t(notice):"";
+        if(field.name==="readings" || field.name==="activity")return t("mapHelp");
+        if(field.name==="freshness")return t("freshHelp");
+        if(field.name==="mode" && !descriptions.mode)return t("optionalMode");
+        if(roles.includes(field.name))return descriptions[field.name]||t("unmapped");
+        return "";
+      };
     }
     this._helpKey=helpKey;this._structure=structure;
   }

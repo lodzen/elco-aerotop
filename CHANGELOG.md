@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.5
+
+- Show BSB maintenance messages below **Difference ΔT** in the Flow card. Tap **Maintenance** to see both codes and their priorities in a Home Assistant dialog, including in fullscreen.
+- Group the card editor’s controls under **Diagram appearance**, **Header and controls**, and **Readings and maintenance**. Maintenance and ΔT have independent switches. Existing card settings carry over.
+- Show source details alongside their selectors. The device selector prompts when it needs attention and omits the overall match count.
+
 ## 0.5.4
 
 - Add **Ground heat** to the Flow card’s **Display → Heat pump symbol** selector for ground-source installations. **Fan** is the default.

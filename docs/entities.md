@@ -408,7 +408,8 @@ the binary sensor's error records are cleared. On a new installation, the sensor
 when Remocon returns a list. Existing entities retain their IDs and recover when a list returns.
 
 BSB line 7000 can return two simultaneous maintenance messages, so code and priority have two
-entities each. Raw structured maintenance, monitoring, and notice payloads remain in redacted Home
+entities each. The Flow card pairs code 1 with priority 1 and code 2 with priority 2 in its
+[Maintenance dialog](flow-card.md#maintenance). Raw structured maintenance, monitoring, and notice payloads remain in redacted Home
 Assistant diagnostics for fields that do not yet justify dedicated entities.
 
 Controller clock is read-only. It reflects Remocon's **Time of day and date → Clock time** value;
