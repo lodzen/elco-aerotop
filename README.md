@@ -52,7 +52,7 @@ directly to the heat pump over the local network.
 
 See the heat pump, heating circuit and hot-water tank in one diagram. Follow the supply and return temperatures, see which circuit is active, and tap **Heating circuit** or **Hot water** to open its Home Assistant controls.
 
-![Flow card with the heat pump idle, the heating circuit active at 34.2 °C and the hot-water output off](docs/images/elco-flow-card.png)
+![Flow card showing an active heating circuit at 43.3 °C, a 23.0 °C room target in Automatic mode and the hot-water output off](docs/images/elco-flow-card.png)
 
 After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
 

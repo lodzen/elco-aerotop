@@ -50,7 +50,7 @@ async function run(){
           const box=card.stage.getBoundingClientRect();
           const ink=selector=>getComputedStyle(root.querySelector(selector)).color;
           check(ink(".pumpnumbers .hot")===ink(".heatcopy [data-i=flow]"),"supply label colors differ");
-          check(ink(".heatcopy [data-i=flow]")!==ink(".tankcopy [data-i=storage]"),"supply label lost its accent");
+          check(ink(".heatcopy [data-i=flow]")!==ink(".tankcopy [data-field=waterTarget]"),"supply label lost its accent");
           check(!card.stage.hasAttribute("title"),"diagram-wide hover tooltip");
           check(root.querySelector("svg.scheme").getAttribute("aria-label"),"missing diagram description");
           check(box.width>0 && box.right<=w+1,"horizontal overflow");
@@ -88,7 +88,13 @@ async function run(){
             const copy=root.querySelector("."+group),area=root.querySelector("rect."+rect).getBoundingClientRect();
             if(!copy.getClientRects().length)continue;
             const bounds=copy.getBoundingClientRect();
-            check(bounds.bottom<=area.bottom+1 && bounds.right<=area.right+1,group+" outside tile");
+            check(bounds.top>=area.top && bounds.bottom<=area.bottom && bounds.right<=area.right,group+" outside tile");
+            if(group==="heatcopy"){
+              const target=copy.querySelector('[data-field="roomTarget"]');
+              check(/Automatic|Automatik/.test(target.textContent),"room mode missing from target");
+              const row=frame.contentWindow.getComputedStyle(target);
+              check(target.getBoundingClientRect().height<=parseFloat(row.lineHeight)+1,"room target and mode wrapped");
+            }
             const heading=copy.querySelector("button");
             opened=null;heading.click();
             check(opened===(group==="heatcopy"?"climate.zone_1_thermostat":"water_heater.domestic_hot_water"),"control entity");

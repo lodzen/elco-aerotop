@@ -81,7 +81,10 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .pumpdelta{top:77%;bottom:10.8%;left:3%;width:29%;display:flex;align-items:center;justify-content:space-between;}
 .pumpdelta::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
 .pumpdelta>.label:first-child{margin-inline:0;padding:0}
-.pumpdelta strong{color:var(--elco-ui-ink,#f1f5f6)}.heatcopy,.tankcopy{left:72.4%;right:2.4%}.heatcopy{top:8%}.tankcopy{top:52.2%}
+.pumpdelta strong{color:var(--elco-ui-ink,#f1f5f6)}
+/* Leave the same inset after the return pipe as at the tile's right edge. */
+.heatcopy,.tankcopy{left:67.5%;right:2.4%;transform:translateY(-50%)}
+.heatcopy{top:23.9%}.tankcopy{top:68.5%}
 .readblock{margin-top:1.2cqw}.secondary{display:block;margin-top:.12em}.hot{color:var(--elco-ui-hot-label,#ffb882)}.cool{color:var(--elco-ui-cool-label,#73e0d1)}
 @container preview (max-width:740px){
   .copy{--heading:calc(2.6cqw * var(--gain))}
@@ -93,7 +96,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .stage[data-view=justHeat] .tank-only,.stage[data-view=justHeat] .tankcopy,.stage[data-view=justTank] .heat-only,.stage[data-view=justTank] .heatcopy{display:none}
 .stage[data-view=justHeat] .heat-only.equipment{transform:translateY(117px)}
 .stage[data-view=justTank] .tank-only.equipment{transform:translateY(-86px)}
-.stage[data-view=justHeat] .heatcopy{top:31.4%}.stage[data-view=justTank] .tankcopy{top:35%}
+.stage[data-view=justHeat] .heatcopy{top:47.3%}.stage[data-view=justTank] .tankcopy{top:51.3%}
 [hidden]{display:none!important}
 /* With no header row, the top inset takes the place of the grid gap. */
 .card:has(>#top-bar[hidden]){padding-top:var(--card-inset)}
@@ -121,14 +124,13 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
   <stop offset=".88" stop-color="#6dd8cd"></stop>
   <stop offset="1" stop-color="var(--elco-ui-return,#66dace)"></stop>
 </linearGradient>
-<g id="house"><path class="frame" d="M0 67V30L54 0L108 30V107 M108 119V153Q108 156 105 156H3Q0 156 0 153V79"></path>
-<g class="house-coil-shape"><path class="pipe house-inlet" d="M0 73H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe house-outlet" d="M24.25 93H24a10 10 0 0 0 0 20H124"></path><path class="pipe house-coil" d="M86 93H24"></path></g></g>
-<g id="vessel"><rect class="frame" width="108" height="150" rx="31"></rect><g class="tank-coil-shape"><path class="pipe tank-inlet" d="M0 53H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe tank-outlet" d="M24.25 73H24a10 10 0 0 0 0 20H124"></path><path class="pipe tank-coil" d="M86 73H24"></path></g></g>
 </defs></svg>
 <svg class="scheme" viewBox="0 0 920 500" aria-hidden="true">
 <rect class="tile" x="1" y="16" width="318" height="430" rx="20"></rect><rect class="tile heat-only equipment" x="427" y="16" width="492" height="207" rx="20"></rect><rect class="tile tank-only equipment" x="427" y="239" width="492" height="207" rx="20"></rect>
 <path class="two-branches pipe common-in" d="M319.75 231H360"></path><g class="two-branches branches"><path class="pipe tank-in" d="M360 231a12 12 0 0 1 12 12v62a12 12 0 0 0 12 12h79"></path><path class="pipe heat-in" d="M360 231a12 12 0 0 0 12 -12V126a12 12 0 0 1 12 -12h79"></path></g>
-<use class="heat-only equipment" href="#house" x="463" y="41"></use><use class="tank-only equipment" href="#vessel" x="463" y="264"></use>
+<g class="heat-only equipment"><g transform="translate(463 41)"><path class="frame" d="M0 67V30L54 0L108 30V107 M108 119V153Q108 156 105 156H3Q0 156 0 153V79"></path>
+<g class="house-coil-shape"><path class="pipe house-inlet" d="M0 73H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe house-outlet" d="M24.25 93H24a10 10 0 0 0 0 20H124"></path><path class="pipe house-coil" d="M86 93H24"></path></g></g></g>
+<g class="tank-only equipment"><g transform="translate(463 264)"><rect class="frame" width="108" height="150" rx="31"></rect><g class="tank-coil-shape"><path class="pipe tank-inlet" d="M0 53H86a10 10 0 0 1 0 20h-.25"></path><path class="pipe tank-outlet" d="M24.25 73H24a10 10 0 0 0 0 20H124"></path><path class="pipe tank-coil" d="M86 73H24"></path></g></g></g>
 <g class="two-branches branches"><path class="pipe tank-out" d="M587 357a12 12 0 0 1 12 12"></path><path class="pipe heat-out" d="M587 154a12 12 0 0 1 12 12v203"></path></g>
 <g class="one-branch"><path class="pipe heat-in heat-only" d="M319.75 231H463"></path><path class="pipe tank-in tank-only" d="M319.75 231H463"></path><path class="pipe heat-out heat-only" d="M587 271a12 12 0 0 1 12 12v86"></path><path class="pipe tank-out tank-only" d="M587 271a12 12 0 0 1 12 12v86"></path></g>
 <path class="pipe common-out" d="M599 369v101a12 12 0 0 1 -12 12H82a12 12 0 0 1 -12 -12v-23.25"></path>
@@ -142,7 +144,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 <section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
 <div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><strong class="label" data-field="delta"></strong></div>
 <section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
-<section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="label" data-i="storage"></div><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
+<section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
 </div></ha-card></div>
 <ha-dialog class="expanded-view" width="large"></ha-dialog><dialog class="expanded-view"><header><button type="button" autofocus>×</button><strong></strong></header></dialog><div class="notice" role="status" hidden></div>`;
 
@@ -172,12 +174,13 @@ const NAMES = {
   show_targets:["Solltemperaturen anzeigen","Show target temperatures"],show_delta:["Spreizung (ΔT) anzeigen","Show temperature difference (ΔT)"],
   animate:["Animationen aktivieren","Enable animations"],show_route:["Erwarteten Wasserweg anzeigen","Show expected water path"],
   hp:["Wärmepumpe","Heat pump"],hc:["Heizkreis","Heating circuit"],dhw:["Warmwasser","Hot water"],
-  outside:["Außen","Outdoor"],flow:["Vorlauf","Supply"],ret:["Rücklauf","Return"],storage:["Speicher","Tank"],
+  outside:["Außen","Outdoor"],flow:["Vorlauf","Supply"],ret:["Rücklauf","Return"],
   delta:["Spreizung ΔT","Difference ΔT"],wpTarget:["WP-Soll","Target"],hkTarget:["Vorlauf-Soll","Supply target"],
   roomTarget:["Raum-Soll","Room target"],waterTarget:["Komfort-Soll","Comfort target"],
+  comfort:["Komfort","Comfort"],reduced:["Reduziert","Reduced"],automaticMode:["Automatik","Automatic"],protection:["Schutzbetrieb","Protection"],
   on:["Verdichter ein","Compressor on"],off:["Verdichter aus","Compressor off"],running:["Wärmepumpe läuft","Heat pump running"],idle:["Wärmepumpe aus","Heat pump idle"],
   active:["Aktiv","Active"],demand:["Anforderung","Demand"],ready:["Bereit","Standby"],unknown:["Unbekannt","Unknown"],na:["k. A.","N/A"],
-  qOn:["Ladeausgang Q3 ein","DHW output Q3 on"],qOff:["Ladeausgang Q3 aus","DHW output Q3 off"],qUnknown:["Q3 unbekannt","Q3 unknown"],
+  qOn:["Warmwasserausgang ein (Q3)","Hot-water output on (Q3)"],qOff:["Warmwasserausgang aus (Q3)","Hot-water output off (Q3)"],qUnknown:["Warmwasserausgang unbekannt (Q3)","Hot-water output unknown (Q3)"],
   cooling:["Kühlen","Cooling"],defrost:["Abtauen","Defrost"],fault:["Störung","Fault"],offline:["Offline","Offline"],stale:["Veraltet","Stale"],
   readings:["Temperaturquellen","Temperature sources"],activity:["Quellen für Betriebszustände","Operating status sources"],
   supply:["WP-Vorlauftemperatur","Heat pump supply temperature"],returnTemp:["WP-Rücklauftemperatur","Heat pump return temperature"],
@@ -296,6 +299,17 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+function roomMode(hass, thermostat) {
+  const climate = sample(hass, thermostat)?.entity;
+  if (climate?.state === "auto") return "automaticMode";
+  if (climate?.state !== "heat" && climate?.state !== "cool") return null;
+  switch (climate.attributes?.preset_mode) {
+    case "comfort": return "comfort";
+    case "eco": return "reduced";
+    case "Protection": return "protection";
+    default: return null;
+  }
 }
 function flag(hass, source, role) {
   const value = sample(hass,source)?.value;
@@ -585,6 +599,8 @@ class ElcoHeatPumpCard extends DeviceView {
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
+    const mode = !stop && numeric("roomTarget") !== null && roomMode(hass, src.thermostat);
+    if (mode) values.roomTarget += " · " + t(mode);
     this.dataset.palette=resolvedPalette(cfg.palette,hass.themes?.darkMode);
     this.toggleAttribute("data-ha-light",hass.themes?.darkMode===false);
     this.toggleAttribute("data-ha-dark",hass.themes?.darkMode===true);

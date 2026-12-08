@@ -22,6 +22,27 @@ function fixture() {
   return {hass,sources,read:(cfg={})=>api.operation(hass,sources,cfg,Date.now())};
 }
 
+test("room mode follows the selected thermostat in English and German", () => {
+  const {roomMode, translator} = vm.runInNewContext("({roomMode, translator})", env);
+  const thermostat = {id: "climate.zone_2"};
+  const hass = {states: {"climate.zone_1": state("heat", {preset_mode: "comfort"})}};
+  assert.equal(roomMode(hass, thermostat), null);
+  for (const [hvac, preset, english, german] of [
+    ["heat", "comfort", "Comfort", "Komfort"], ["heat", "eco", "Reduced", "Reduziert"],
+    ["auto", undefined, "Automatic", "Automatik"], ["cool", "Protection", "Protection", "Schutzbetrieb"],
+    ["heat", undefined], ["heat", "other"], ["off", "comfort"], ["unavailable", "eco"],
+  ]) {
+    hass.states[thermostat.id] = state(hvac, {preset_mode: preset});
+    const mode = roomMode(hass, thermostat);
+    if (english) {
+      assert.equal(translator({language: "en"})(mode), english);
+      assert.equal(translator({language: "de"})(mode), german);
+    } else assert.equal(mode, null);
+  }
+  hass.states[thermostat.id] = state("auto", {restored: true});
+  assert.equal(roomMode(hass, thermostat), null);
+});
+
 test("single heating or tank route, simultaneous outputs, Q3 alone and idle heat demand",()=>{
   const {hass,read}=fixture();assert.equal(read().route,"heat");
   hass.states["sensor.q3"].state="on";assert.equal(read().route,"none");

@@ -15,14 +15,14 @@ const scenarios=[];
 function add(name,inputs,route,house,tank,spin,pump,heat,tankLabel,options={}) {
   scenarios.push({name,inputs,route,house,tank,spin,pump,heat,tankLabel,options});
 }
-const on="Compressor on", idle="Heat pump idle",active="Active",standby="Standby",qOff="DHW output Q3 off",qOn="DHW output Q3 on";
+const on="Compressor on", idle="Heat pump idle",active="Active",standby="Standby",qOff="Hot-water output off (Q3)",qOn="Hot-water output on (Q3)";
 for(const run of [false,true]) for(const h of [false,true]) for(const q of [false,true]){
   const flag=b=>b?"on":"off";
   add("run/heat/Q3 "+[run,h,q],{run:flag(run),controller:run?"Compressor 1 on":"Standby",heat:flag(h),q3:flag(q)},run&&h!==q?(h?"heat":"tank"):"none",h,q,run,run?on:idle,h?active:standby,q?qOn:qOff);
 }
 add("demand only",{run:"off",controller:"Standby",heat:"off",request:"on"},"none",false,false,false,idle,"Demand",qOff);
 add("unknown circuit",{heat:"unavailable",q3:"on"},"none",false,true,true,on,"Unknown",qOn);
-add("unknown Q3",{q3:"unavailable"},"none",true,false,true,on,active,"Q3 unknown");
+add("unknown Q3",{q3:"unavailable"},"none",true,false,true,on,active,"Hot-water output unknown (Q3)");
 add("contradictory running signals",{run:"off"},"none",true,false,false,"Unknown",active,qOff);
 add("unrecognized controller",{controller:"123"},"none",true,false,true,"Heat pump running",active,qOff);
 add("missing run and controller",{run:"unavailable",controller:"unknown"},"none",true,false,false,"Unknown",active,qOff);
@@ -64,7 +64,11 @@ for(const [palette,darkMode] of [["original",false],["original",true],["light",f
       gradient.x1.baseVal.value===86 && gradient.x2.baseVal.value===24 &&
       style("#gradient stop:nth-child(3)").stopColor==="rgb(197, 197, 197)","horizontal fade through neutral");
     for(const coil of ["house","tank"]){
-      const box=root.querySelector("."+coil+"-coil-shape").getBBox();
+      // Check the paths that paint the diagram. Styles on a definition can
+      // differ from the styles Chromium paints inside an SVG use instance.
+      const shape=root.querySelector("svg.scheme ."+coil+"-coil-shape");
+      check(shape && !shape.closest("defs"),coil+" coil paths are in the rendered diagram");
+      const box=shape.getBBox();
       const enabled=coil==="house"?s.house:s.tank;
       check((style("."+coil+"-inlet").stroke===hot)===enabled &&
         (style("."+coil+"-outlet").stroke===cool)===enabled,"solid bends");
@@ -94,7 +98,7 @@ for(const [palette,darkMode] of [["original",false],["original",true],["light",f
     check(style(".direction.heat").stroke===hot && style(".direction.tank").stroke===hot &&
       style(".direction.back").stroke===cool,"supply and return arrows");
     check(style(".frame").stroke===style("#blades").fill && style(".frame").stroke===style(".reading").color,"fan, outlines and readings");
-    check(style(".pumpdelta strong").color===style(".reading").color && style(".tankcopy .label").color===muted,"neutral readings");
+    check(style(".pumpdelta strong").color===style(".reading").color && style(".tankcopy [data-field=waterTarget]").color===muted,"neutral readings");
     const header=style("#top-bar").color;
     check(style(".outside").color===header && style(".update-time").color===header &&
       style(".refresh svg").fill===header && style(".fullscreen-button svg").stroke===header,"header controls");

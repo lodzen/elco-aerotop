@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.3
+
+- Show the selected thermostat’s Comfort, Reduced, Automatic or Protection mode beside the room target. The card uses the existing thermostat reading and font sizes.
+- Show the hot-water output as on, off or unknown with Q3 in parentheses. The measured water temperature appears directly above its comfort target.
+- Fix gray bends in active heating and hot-water coils and give the room target and mode more space in the diagram.
+
 ## 0.5.2
 
 - Align the Flow card’s four-blade fan with the integration icon, preserving its size and rotation speed.

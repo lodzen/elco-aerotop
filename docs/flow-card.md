@@ -11,11 +11,11 @@ Assistant light or dark theme. The card works without a separate dashboard resou
 
 ## Read the Flow card
 
-![Idle heat pump with gray connecting pipes, a highlighted heating coil at 34.2 °C and a tank at 48.8 °C with Q3 off](images/elco-flow-card.png)
+![Compressor on, colored supply and return pipes to the house, and a gray hot-water coil with Q3 off](images/elco-flow-card.png)
 
-In the screenshot, the heat pump is **idle** while the heating circuit is **active**. The house coil is colored because the circuit reports activity. The fan is stationary and the connecting pipes are gray because the pump is idle. The tank holds water at 48.8 °C and its coil is gray because the hot-water output (Q3) is off. The heat pump’s own supply and return readings are unavailable, so its temperature difference (ΔT) also shows **N/A**.
+In the screenshot, the compressor is on and the heating circuit is active. The orange supply and turquoise return trace the expected route through the house. The heat pump reports 43.4 °C supply and 35.3 °C return, a difference of 8.1 K. The circuit supply is 43.3 °C. Its room target is 23.0 °C in Automatic mode. The hot-water output (Q3) is off, so the tank coil is gray. The tank is at 47.8 °C with a comfort target of 48.0 °C.
 
-The room target belongs to the selected heating zone. Supply is the temperature of the water circulating through that zone. A missing supply target appears as **N/A**. The tank reading and its comfort target refer to domestic hot water.
+The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. Supply is the temperature of the water circulating through that zone. A missing supply target appears as **N/A**. The tank reading and its comfort target refer to domestic hot water.
 
 ### Colors and operating states
 
@@ -42,7 +42,7 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 **Pump status.** **Compressor on** means the controller explicitly reports compressor operation. **Heat pump running** means the running signal is on. **Heat pump idle** can come from a controller reporting standby or no request, or from the running signal being off. When neither source establishes operation, the card displays the available controller text or **Unknown**.
 
-**Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank independently reports **DHW output Q3 on**, **off**, or **Q3 unknown**. An unavailable temperature reads **N/A**.
+**Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank shows **Hot-water output on (Q3)**, **Hot-water output off (Q3)** or **Hot-water output unknown (Q3)** according to the controller’s output command. An unavailable temperature reads **N/A**.
 
 **Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. Q3 can still highlight the tank coil. The fan can still turn during cooling or defrost if operation is reported. A fault stops it. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 
