@@ -14,20 +14,10 @@
   <img src="https://img.shields.io/badge/HACS-Default-41BDF5" alt="HACS Default">
 </p>
 
-## Included dashboard card
-
-See the heat pump, heating circuit and hot-water tank in one diagram. Follow the supply and return temperatures, see which circuit is active, and tap **Heating circuit** or **Hot water** to open its Home Assistant controls.
-
-![ELCO Heat Pump card showing an active heating circuit and an idle hot-water branch](docs/images/elco-flow-card.png)
-
-After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
-
-[Card setup and controls](docs/flow-card.md) · [What the pipe colors, fan and operating states mean](docs/flow-card.md#colors-and-operating-states)
-
 ## Contents
 
-- [Included dashboard card](#included-dashboard-card)
 - [Overview](#overview)
+- [Included dashboard card](#included-dashboard-card)
 - [What you can do](#what-you-can-do)
 - [Entities](#entities)
 - [Other dashboard layouts](#other-dashboard-layouts)
@@ -57,6 +47,16 @@ directly to the heat pump over the local network.
 > [!NOTE]
 > BSB (`systemType: 5`) and Galevo (`systemType: 3`) can run in the same Home Assistant instance.
 > Add one integration entry per Remocon gateway.
+
+## Included dashboard card
+
+See the heat pump, heating circuit and hot-water tank in one diagram. Follow the supply and return temperatures, see which circuit is active, and tap **Heating circuit** or **Hot water** to open its Home Assistant controls.
+
+![ELCO Heat Pump card showing an active heating circuit and an idle hot-water branch](docs/images/elco-flow-card.png)
+
+After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
+
+[Card setup and controls](docs/flow-card.md) · [What the pipe colors, fan and operating states mean](docs/flow-card.md#colors-and-operating-states)
 
 ## What you can do
 
