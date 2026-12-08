@@ -1,6 +1,7 @@
 {
   "domain": "elco_aerotop",
   "name": "ELCO Aerotop",
+  "after_dependencies": ["frontend", "http"],
   "codeowners": ["@thomasgregg"],
   "config_flow": true,
   "documentation": "https://github.com/thomasgregg/elco-aerotop",
