@@ -11,9 +11,9 @@ Assistant light or dark theme. The card works without a separate dashboard resou
 
 ## Read the Flow card
 
-![ELCO Heat Pump card showing supply and return temperatures, the heating circuit and the hot-water tank](images/elco-flow-card.png)
+![Idle heat pump with gray connecting pipes, a highlighted heating coil at 34.2 °C and a tank at 48.8 °C with Q3 off](images/elco-flow-card.png)
 
-The Flow card shows the heat pump, one heating circuit and the hot-water tank together. In the screenshot, the compressor is running and the heating circuit is active. The gray tank branch indicates that the controller reports the hot-water output (Q3) off. The arrows illustrate the expected route. Water flow is not measured by the card.
+In the screenshot, the heat pump is **idle** while the heating circuit is **active**. The house coil is colored because the circuit reports activity. The fan is stationary and the connecting pipes are gray because the pump is idle. The tank holds water at 48.8 °C and its coil is gray because the hot-water output (Q3) is off. The heat pump’s own supply and return readings are unavailable, so its temperature difference (ΔT) also shows **N/A**.
 
 The room target belongs to the selected heating zone. Supply is the temperature of the water circulating through that zone. A missing supply target appears as **N/A**. The tank reading and its comfort target refer to domestic hot water.
 
@@ -23,7 +23,7 @@ Read the coil inside each symbol first. It shows what that part of the system re
 
 | What you see | What it means |
 |---|---|
-| Orange supply and teal return | Orange follows the expected path from the heat pump to the selected destination. Teal follows the return. The supply and return text labels keep these colors even when the pump is idle. Color does not indicate how far a temperature is from its target. |
+| Orange supply and turquoise return | Inside each highlighted coil, orange blends smoothly into turquoise from inlet to outlet. The gradient illustrates supply and return. It uses the same colors across themes, regardless of the measured temperature. On an identified route, the external supply and return pipes each take their respective color. The pump’s supply and return labels retain their color cues even when idle. |
 | Colored coil inside the house | The selected heating circuit reports active. It can remain active while the heat pump is idle. |
 | Colored coil inside the tank | The controller has switched on its domestic hot-water output (Q3). This indicates a command to the actuator. Actual valve position, water flow and heat transfer into the tank are not verified. |
 | Gray connecting pipes | The card has no single expected route to draw, or route display is disabled. Gray alone does not establish that water has stopped moving. |
@@ -40,7 +40,9 @@ With current, consistent readings, normal heating operation and **Show expected 
 | Idle | Yes | Off | House | Gray. The circuit still reports active. |
 | Idle | No | On | Tank | Gray. Q3 still reports an actuator command. |
 
-**Status text.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank independently reports **DHW output Q3 on**, **off**, or **Q3 unknown**. An unavailable temperature reads **N/A**.
+**Pump status.** **Compressor on** means the controller explicitly reports compressor operation. **Heat pump running** means the running signal is on. **Heat pump idle** can come from a controller reporting standby or no request, or from the running signal being off. When neither source establishes operation, the card displays the available controller text or **Unknown**.
+
+**Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank independently reports **DHW output Q3 on**, **off**, or **Q3 unknown**. An unavailable temperature reads **N/A**.
 
 **Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. Q3 can still highlight the tank coil. The fan can still turn during cooling or defrost if operation is reported. A fault stops it. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 
@@ -51,3 +53,22 @@ With current, consistent readings, normal heating operation and **Show expected 
 Tap **Heating circuit ›** to open the selected zone’s thermostat, or **Hot water ›** to open the water-heater controls. A chevron appears when the corresponding control is available. Tap an individual reading to inspect its source entity.
 
 Use the four-corner **Enlarge** button to open the live diagram in a larger dialog. Select **×** to return to the dashboard. Under **Edit card → Display**, you can hide the enlarge button or choose whether to show the outdoor temperature, last update and refresh button. Enlarge is on by default.
+
+## Configure the card
+
+| Display setting | Choices and defaults |
+|---|---|
+| Equipment to show | **Heating circuit and hot water** is the default. Choose **Heating circuit only** or **Hot water only** for a single branch. Each card follows one selected heating circuit. |
+| Color scheme | **Original** (default) uses a light background with dark blue-gray equipment panels, as pictured above. **Automatic** follows the current Home Assistant light or dark setting. **Light** and **Dark** keep the chosen appearance when Home Assistant switches modes. |
+| Text size | **Standard** is the default. **Compact** reduces the text size within the same diagram. |
+| Header and controls | **Show outdoor temperature** and **Show enlarge button** are on by default. **Show last updated** and **Show refresh button** are off by default. Refresh requests new readings through the selected gateway’s refresh button. |
+| Temperatures | Target temperatures and **Difference ΔT** are visible by default. Each can be hidden independently. ΔT is heat-pump supply minus return. |
+| Water path and motion | **Show expected water path** and **Enable animations** are on by default. Turn off the path to leave the external pipes gray while retaining coil status. Turn off animations for a stationary diagram. |
+
+On a **Sections** dashboard, the recommended size is **Full width × Fit to content**. This lets the diagram scale with the available width. For a fixed allocation, the card offers 12 columns × 5 rows, or 8 rows at full width.
+
+Under **Temperature sources** or **Operating status sources**, select an entity to override an automatic match. Clear that field to restore automatic matching. **Show last updated** displays the integration’s last successful update. To enable **Stale** detection, separately select **Last successful sample timestamp** under **Operating status sources**, then set **Maximum reading age** to allow for your polling interval. The default is 150 minutes.
+
+## Migrate from the manual preview
+
+Update ELCO Aerotop in Marketplace, restart Home Assistant, then reload the dashboard. Under **Settings → Dashboards → Resources**, remove only the manual ELCO Flow card resource you previously added. Reload the dashboard again. Your existing card keeps its device, circuit, entity overrides and display settings. Future card updates come with the integration.
