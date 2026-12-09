@@ -4,9 +4,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import galevo_fixture as galevo_fixture
-from test_lifecycle import DOMAIN, GATEWAY_ID, existing_entry, fake_gateway
+from test_lifecycle import DOMAIN, FIXTURE, GATEWAY_ID, existing_entry, fake_gateway, make_entry
 
 from custom_components.elco_aerotop.sensor import _EM20_MODE_STATES
 
@@ -27,18 +28,20 @@ def _messages(catalog, path=()):
             yield (*path, key), value
 
 
-def test_translation_catalogs_cover_setup_options_and_entity_names():
-    english, german, source = (
-        json.loads((COMPONENT / file).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
-        for file in ("translations/en.json", "translations/de.json", "strings.json")
+@pytest.mark.parametrize(
+    "file", sorted((COMPONENT / "translations").glob("*.json")), ids=lambda file: file.stem
+)
+def test_translation_catalogs_cover_setup_options_and_entity_names(file):
+    source, english, catalog = (
+        json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+        for path in (COMPONENT / "strings.json", COMPONENT / "translations/en.json", file)
     )
     assert source == english
-    for catalog in (english, german):
-        assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
-            _EM20_MODE_STATES.values()
-        )
+    assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
+        _EM20_MODE_STATES.values()
+    )
     originals = dict(_messages(english))
-    translations = dict(_messages(german))
+    translations = dict(_messages(catalog))
     assert translations.keys() == originals.keys()
     for path, original in originals.items():
         translated = translations[path]
@@ -55,6 +58,28 @@ def test_german_labels_match_for_shared_sensors_and_controls():
     for left, right in (("number", "sensor"), ("select", "sensor"), ("binary_sensor", "switch")):
         for key in german[left].keys() & german[right].keys():
             assert german[left][key] == german[right][key], key
+
+
+@pytest.mark.parametrize(
+    ("language", "summary"),
+    [("fr", "Vacances chauffage (hors gel)"), ("it", "Heating holiday (Frost protection)")],
+)
+@pytest.mark.freeze_time("2026-07-01T12:00:00Z", real_asyncio=True)
+async def test_holiday_event_uses_installation_language(hass, monkeypatch, language, summary):
+    monkeypatch.setitem(
+        FIXTURE["get_data"]["zoneData"],
+        "holidays",
+        [{"fromAsIso": "2026-07-02", "toAsIso": "2026-07-04", "index": 1}],
+    )
+    fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    await hass.config.async_update(language=language)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    calendar = er.async_get(hass).async_get_entity_id(
+        "calendar", DOMAIN, f"{GATEWAY_ID}_zone_1_holidays"
+    )
+    assert hass.states.get(calendar).attributes["message"] == summary
 
 
 async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass, monkeypatch):

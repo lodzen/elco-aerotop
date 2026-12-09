@@ -22,6 +22,50 @@ function fixture() {
   return {hass,sources,read:(cfg={})=>api.operation(hass,sources,cfg,Date.now())};
 }
 
+test("card catalogs cover every English key and follow the active HA profile", () => {
+  const {CARD_MESSAGES, translator} = vm.runInNewContext("({CARD_MESSAGES, translator})", env);
+  for (const messages of Object.values(CARD_MESSAGES)) {
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(CARD_MESSAGES.en).sort());
+    for (const label of Object.values(messages)) assert.ok(label.trim());
+  }
+  for (const language of ["fr", "fr-FR", "fr-CH", "FR_ca"]) {
+    const t = translator({language, locale:{language:"de"}});
+    assert.equal(t("supply"), "Température de départ de la pompe à chaleur");
+    assert.equal(t("refresh"), "Actualiser les mesures");
+  }
+  assert.equal(translator({locale:{language:"fr"}})("flow"), "Départ");
+  assert.equal(translator({language:"it"})("flow"), CARD_MESSAGES.en.flow);
+  env.document.documentElement = {lang:"fr"};
+  try {
+    assert.equal(env.window.customCards[0].name, "Pompe à chaleur ELCO");
+    CARD_MESSAGES["fr-ch"] = {flow:"Départ CH"};
+    assert.equal(translator({language:"fr-CH"})("flow"), "Départ CH");
+    assert.equal(translator({language:"fr-CH"})("refresh"), CARD_MESSAGES.fr.refresh);
+    CARD_MESSAGES.it = {};
+    assert.equal(translator({language:"it"})("refresh"), CARD_MESSAGES.en.refresh);
+  } finally {
+    delete CARD_MESSAGES["fr-ch"];
+    delete CARD_MESSAGES.it;
+    delete env.document.documentElement;
+  }
+});
+
+test("numeric line 8006 drives the same route across languages and rejects unknown codes", () => {
+  const {hass, read} = fixture();
+  for (const label of ["Compressor 1 on", "Verdichter 1 ein", "Compresseur 1 en marche"]) {
+    hass.states["sensor.controller"] = state(label, {status_code:46});
+    assert.equal(read().route, "heat");
+    hass.states["sensor.run"].state = "off";
+    assert.equal(read().conflict, true);
+    hass.states["sensor.run"].state = "on";
+  }
+  for (const [code, special] of [[2,"fault"], [125,"defrost"], [209,"cooling"], [999,""]]) {
+    hass.states["sensor.controller"] = state("Compressor 1 on", {status_code:code});
+    assert.equal(read().special, special);
+    assert.equal(read().route, "none");
+  }
+});
+
 test("room mode follows the selected thermostat in English and German", () => {
   const {roomMode, translator} = vm.runInNewContext("({roomMode, translator})", env);
   const thermostat = {id: "climate.zone_2"};
@@ -155,6 +199,9 @@ test("native editor groups every display option once and preserves existing sett
   editor._hass.language="de";editor.draw("");
   assert.equal(form.computeLabel(form.schema[3]),"Diagrammdarstellung");
   assert.equal(form.computeLabel(form.schema[5]),"Messwerte und Wartung");
+  editor._hass.language="fr-CH";editor.draw("missingDevice");
+  assert.equal(form.computeLabel(form.schema[3]),"Aspect du schéma");
+  assert.equal(form.computeHelper({name:"device_id"}),"L’appareil sélectionné est indisponible.");
   let saved;
   editor.setConfig=value=>{saved=value};
   editor.dispatchEvent=()=>{};

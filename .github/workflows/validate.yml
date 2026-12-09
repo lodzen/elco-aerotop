@@ -37,6 +37,28 @@ jobs:
       - run: uv run --locked ruff format --check .
       - run: uv run --locked pytest tests
       - run: node --test dashboard/elco-heat-pump-card.test.cjs
+      - name: Check localized Flow card layouts in Chrome
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          uv run --no-project --with playwright==1.56.0 python - <<'PY'
+          import json
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch(channel="chrome")
+              page = browser.new_page()
+              page.goto("http://127.0.0.1:8765/dashboard/resizing.test.html")
+              page.wait_for_function(
+                  'document.querySelector("#result").textContent.startsWith("{")',
+                  timeout=90_000,
+              )
+              result = json.loads(page.locator("#result").inner_text())
+              print(result)
+              assert result["cases"] > 0 and result["failures"] == 0
+              browser.close()
+          PY
 
   home-assistant-tests:
     runs-on: ubuntu-latest

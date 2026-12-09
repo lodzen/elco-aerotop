@@ -8,8 +8,10 @@ from typing import override
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.translation import async_get_cached_translations, async_get_translations
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .holiday import has_holiday_source
@@ -31,14 +33,13 @@ def _usable_holidays(data: ElcoData, zone_number: int) -> list[BsbHoliday]:
     )
 
 
-def _event(holiday: BsbHoliday, *, reduced: bool | None) -> CalendarEvent:
+def _event(holiday: BsbHoliday, *, summary: str, description: str) -> CalendarEvent:
     """Convert ELCO's inclusive final day to HA's exclusive calendar end."""
-    level = "Reduced" if reduced is True else "Frost protection" if reduced is False else None
     return CalendarEvent(
         start=holiday.start,
         end=holiday.end + timedelta(days=1),
-        summary=f"Heating holiday ({level})" if level else "Heating holiday",
-        description="ELCO BSB heating-circuit holiday period",
+        summary=summary,
+        description=description,
         uid=str(holiday.index) if holiday.index is not None else None,
     )
 
@@ -52,10 +53,18 @@ class ElcoHolidayCalendar(ElcoAerotopEntity, CalendarEntity):
 
     def _events(self) -> list[CalendarEvent]:
         zone = self.coordinator.data.zones[self._zone_number]
+        translations = async_get_cached_translations(
+            self.hass, self.hass.config.language, "common", DOMAIN
+        ) or async_get_cached_translations(self.hass, "en", "common", DOMAIN)
+        prefix = f"component.{DOMAIN}.common."
+        key = {True: "holiday_reduced", False: "holiday_protection", None: "holiday"}[
+            zone.use_reduced_operation_mode_on_holiday
+        ]
         return [
             _event(
                 holiday,
-                reduced=zone.use_reduced_operation_mode_on_holiday,
+                summary=translations[prefix + key],
+                description=translations[prefix + "holiday_description"],
             )
             for holiday in _usable_holidays(self.coordinator.data, self._zone_number)
         ]
@@ -95,6 +104,7 @@ async def async_setup_entry(
     async_add_entities,
 ) -> None:
     """Set up one read-only holiday calendar for each BSB zone."""
+    await async_get_translations(hass, hass.config.language, "common", [DOMAIN])
     async_setup_platform_entities(entry, async_add_entities, _create_entities)
 
 

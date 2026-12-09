@@ -13,7 +13,7 @@ DEVICE_SLUG = f"elco_aerotop_{GATEWAY_ID.lower()}"
 
 @pytest.mark.freeze_time("2026-07-01T12:00:00Z", real_asyncio=True)
 @pytest.mark.parametrize("family", ["bsb", "galevo"])
-@pytest.mark.parametrize("language", ["en", "de"])
+@pytest.mark.parametrize("language", ["en", "de", "fr", "it"])
 async def test_default_ids_match_across_languages(hass, monkeypatch, request, family, language):
     if family == "bsb":
         fake_gateway(monkeypatch)
@@ -47,21 +47,24 @@ async def test_default_ids_match_across_languages(hass, monkeypatch, request, fa
     check_id("sensor", "last_successful_update")
     if family == "bsb":
         outside = check_id("sensor", "outside_temperature")
-        assert outside.original_name == (
-            "Außentemperatur" if language == "de" else "Outside temperature"
-        )
+        assert outside.original_name == {
+            "de": "Außentemperatur",
+            "fr": "Température extérieure",
+        }.get(language, "Outside temperature")
         check_id("sensor", "dhw_current_temperature", "domestic_hot_water_temperature")
         check_id("sensor", "annual_performance_factor_1")
     else:
         spf = check_id("sensor", "galevo_estimated_jaz", "estimated_spf_previous_calendar_year")
-        assert spf.original_name == (
-            "Geschätzte Jahresarbeitszahl – Vorjahr"
-            if language == "de"
-            else "Estimated SPF – previous calendar year"
-        )
+        assert spf.original_name == {
+            "de": "Geschätzte Jahresarbeitszahl – Vorjahr",
+            "fr": "Facteur de performance saisonnier estimé – Année civile précédente",
+        }.get(language, "Estimated SPF – previous calendar year")
         check_id("sensor", "energy_heating_last_12_complete_months")
         mode = check_id("sensor", "heat_pump_mode")
-        assert mode.original_name == ("Wärmepumpenmodus" if language == "de" else "Heat pump mode")
+        assert mode.original_name == {
+            "de": "Wärmepumpenmodus",
+            "fr": "Mode de la pompe à chaleur",
+        }.get(language, "Heat pump mode")
         assert hass.states.get(mode.entity_id).state == "heating"
 
 

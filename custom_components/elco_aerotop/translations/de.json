@@ -1,5 +1,11 @@
 {
   "title": "ELCO Aerotop",
+  "common": {
+    "holiday": "Heizferien",
+    "holiday_reduced": "Heizferien (Reduziert)",
+    "holiday_protection": "Heizferien (Frostschutz)",
+    "holiday_description": "Ferienzeitraum des ELCO-BSB-Heizkreises"
+  },
   "config": {
     "step": {
       "user": {
@@ -140,7 +146,10 @@
         "name": "Elektrische Zusatzheizung des Heizkreises",
         "state": { "off": "Aus", "on": "Ein" }
       },
-      "heat_pump_controller_status": { "name": "Wärmepumpenstatus laut Regler" },
+      "heat_pump_controller_status": {
+        "name": "Wärmepumpenstatus laut Regler",
+        "state_attributes": { "status_code": { "name": "Reglerstatuscode" } }
+      },
       "controller_clock": { "name": "Regleruhr" },
       "controller_error_count": { "name": "Anzahl der Reglerstörungen" },
       "cooling_2_flow_setpoint": { "name": "Kühlkreis 2 – Vorlaufsollwert" },

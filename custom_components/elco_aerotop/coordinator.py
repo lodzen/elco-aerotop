@@ -62,7 +62,7 @@ from .models import (
     galevo_item_switch_value,
     galevo_item_writable,
 )
-from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, controller_status
+from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -138,7 +138,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
         self.unloading = False
-        self.heat_pump_controller_status: str | None = None
+        self.heat_pump_controller_status: ControllerStatus | None = None
         self.dhw_output_active: bool | None = None
         self._write_refresh_task: asyncio.Task[Any] | None = None
         self._transient_failure_count = 0

@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.7
+
+- Add French translations for setup, options, default entity names, holiday calendar events and the bundled Flow card. The card and its editor follow each viewer’s Home Assistant language, including French regional profiles. English is the fallback.
+- Use the numeric BSB heat pump status to identify compressor operation, cooling and defrost across languages. The sensor keeps the original controller label and exposes the number as `status_code`. Unknown codes leave the expected flow route hidden.
+- Existing entity IDs and custom names are preserved.
+
 ## 0.5.6
 
 - Difference ΔT uses the same text color and weight as Room target. Tap Supply or Return to inspect the two measurements used in the calculation.

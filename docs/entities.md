@@ -615,7 +615,7 @@ addresses can block or time out a gateway.
 ## Display names and entity IDs
 
 Home Assistant uses the configured language for display names. When ELCO first registers a
-sensor, the same device and reading get the same default ID suffix in English and German.
+sensor, the same device and reading get the same default ID suffix in every language.
 For example, **Outside temperature** and **Außentemperatur** both use
 `sensor.<device>_outside_temperature`.
 
@@ -656,7 +656,7 @@ that entity unavailable.
 
 | Entity | Controller source | Interpretation |
 |---|---|---|
-| Heat pump controller status | 8006 | The controller's own status label, or its numeric code when no label is supplied. |
+| Heat pump controller status | 8006 | The controller's own status label, or its numeric code when no label is supplied. The `status_code` attribute carries the numeric value for language-independent automations. |
 | DHW output active (Q3) | 8820 | The electrical command for the domestic hot-water output. Physical valve position requires separate feedback. |
 
 Q3 off alone cannot distinguish space heating from idle. Lines 8000 (heating circuit)

@@ -1,5 +1,11 @@
 {
   "title": "ELCO Aerotop",
+  "common": {
+    "holiday": "Heating holiday",
+    "holiday_reduced": "Heating holiday (Reduced)",
+    "holiday_protection": "Heating holiday (Frost protection)",
+    "holiday_description": "ELCO BSB heating-circuit holiday period"
+  },
   "config": {
     "step": {
       "user": {
@@ -140,7 +146,10 @@
         "name": "Heating circuit backup heater",
         "state": { "off": "Off", "on": "On" }
       },
-      "heat_pump_controller_status": { "name": "Heat pump controller status" },
+      "heat_pump_controller_status": {
+        "name": "Heat pump controller status",
+        "state_attributes": { "status_code": { "name": "Controller status code" } }
+      },
       "controller_clock": { "name": "Controller clock" },
       "controller_error_count": { "name": "Controller error count" },
       "cooling_2_flow_setpoint": { "name": "Cooling circuit 2 flow setpoint" },

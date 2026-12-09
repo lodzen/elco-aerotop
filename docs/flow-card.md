@@ -9,6 +9,12 @@ The editor matches entities for that device and circuit automatically. Under **E
 choose the full diagram, heating only or hot water only. **Automatic** follows the Home
 Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
 
+The card, editor and dialogs follow each viewer’s Home Assistant profile language. French regional profiles such as `fr-FR` and `fr-CH` use the French labels. Unsupported languages fall back to English. The temperature unit and number format follow your Home Assistant settings.
+
+On BSB gateways the card uses the numeric controller status (line 8006) to recognize operating states across languages. The sensor retains the gateway’s original text and exposes the number as `status_code`. An unrecognized code leaves the expected water route hidden.
+
+To contribute a language, add a file beside `translations/en.json` in the integration and a matching entry in `CARD_MESSAGES` in the bundled card. Use the English keys and preserve placeholders such as `{zone}`. The catalog tests check new languages automatically.
+
 ## Read the Flow card
 
 ![Compressor on, colored supply and return pipes to the house, and a gray hot-water coil with Q3 off](images/elco-flow-card.png)

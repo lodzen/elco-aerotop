@@ -186,57 +186,362 @@ const OPTIONS = Object.freeze({
   show_updated: false, show_refresh: false, show_enlarge: true,
   show_targets: true, show_delta: true, show_maintenance: true, animate: true, show_route: true,
 });
-const NAMES = {
-  zone:["Heizkreis","Heating circuit"],appearance:["Diagrammdarstellung","Diagram appearance"],
-  headerControls:["Kopfzeile und Bedienelemente","Header and controls"],visibleReadings:["Messwerte und Wartung","Readings and maintenance"],
-  mapHelp:["Die Karte ordnet Entitäten automatisch zu. Leere eine Auswahl, um die automatische Zuordnung wiederherzustellen.","The card matches entities automatically. Clear a selection to restore the automatic match."],
-  choose:["Bitte im Karteneditor ein ELCO-Gerät auswählen.","Select an ELCO device in the card editor."],
-  missingDevice:["Das ausgewählte Gerät ist nicht verfügbar.","The selected device is unavailable."],
-  loading:["Entitäten werden zugeordnet …","Matching entities…"], registryError:["Entitäten konnten nicht geladen werden.","Could not load entity mappings."],
-  noSource:["Keine passende Entität","No matching entity"],auto:["Automatisch","Automatic"],
-  layout:["Darstellung","Equipment to show"],full:["Heizkreis und Warmwasser","Heating circuit and hot water"],justHeat:["Nur Heizkreis","Heating circuit only"],justTank:["Nur Warmwasser","Hot water only"],
-  palette:["Farbschema","Color scheme"],original:["Original","Original"],automatic:["Automatisch","Automatic"],light:["Hell","Light"],dark:["Dunkel","Dark"],
-  density:["Schriftgröße","Text size"],standard:["Standard","Standard"],compact:["Kompakt","Compact"],
-  pump_symbol:["Wärmepumpensymbol","Heat pump symbol"],fan:["Lüfterrad","Fan"],clean_horizon:["Erdwärme","Ground heat"],
-  show_outdoor:["Außentemperatur anzeigen","Show outdoor temperature"],
-  show_updated:["Letzte Aktualisierung anzeigen","Show last updated"],
-  show_refresh:["Aktualisieren-Schaltfläche anzeigen","Show refresh button"],
-  show_enlarge:["Vergrößern-Schaltfläche anzeigen","Show enlarge button"],
-  updated:["Aktualisiert","Updated"], refresh:["Daten aktualisieren","Refresh readings"],
-  expand:["Ansicht vergrößern","Enlarge view"],collapse:["Vollbild schließen","Exit fullscreen"],
-  refreshing:["Aktualisierung läuft","Requesting refresh"], refreshError:["Aktualisierung fehlgeschlagen","Refresh failed"],
-  refreshUnavailable:["Aktualisieren nicht verfügbar","Refresh unavailable"],
-  show_targets:["Solltemperaturen anzeigen","Show target temperatures"],show_delta:["Spreizung (ΔT) anzeigen","Show temperature difference (ΔT)"],
-  show_maintenance:["Wartungsstatus anzeigen","Show maintenance status"],maintenance:["Wartung","Maintenance"],
-  noneRequired:["Kein Bedarf","None required"],oneMessage:["1 Meldung","1 message"],twoMessages:["2 Meldungen","2 messages"],
-  message:["Meldung","Message"],code:["Code","Code"],priority:["Priorität","Priority"],close:["Schließen","Close"],
-  animate:["Animationen aktivieren","Enable animations"],show_route:["Erwarteten Wasserweg anzeigen","Show expected water path"],
-  hp:["Wärmepumpe","Heat pump"],hc:["Heizkreis","Heating circuit"],dhw:["Warmwasser","Hot water"],
-  outside:["Außen","Outdoor"],flow:["Vorlauf","Supply"],ret:["Rücklauf","Return"],
-  delta:["Spreizung ΔT","Difference ΔT"],wpTarget:["WP-Soll","Target"],hkTarget:["Vorlauf-Soll","Supply target"],
-  roomTarget:["Raum-Soll","Room target"],waterTarget:["Komfort-Soll","Comfort target"],
-  comfort:["Komfort","Comfort"],reduced:["Reduziert","Reduced"],automaticMode:["Automatik","Automatic"],protection:["Schutzbetrieb","Protection"],
-  on:["Verdichter ein","Compressor on"],off:["Verdichter aus","Compressor off"],running:["Wärmepumpe läuft","Heat pump running"],idle:["Wärmepumpe aus","Heat pump idle"],
-  active:["Aktiv","Active"],demand:["Anforderung","Demand"],ready:["Bereit","Standby"],unknown:["Unbekannt","Unknown"],na:["k. A.","N/A"],
-  qOn:["Warmwasserausgang ein (Q3)","Hot-water output on (Q3)"],qOff:["Warmwasserausgang aus (Q3)","Hot-water output off (Q3)"],qUnknown:["Warmwasserausgang unbekannt (Q3)","Hot-water output unknown (Q3)"],
-  cooling:["Kühlen","Cooling"],defrost:["Abtauen","Defrost"],fault:["Störung","Fault"],offline:["Offline","Offline"],stale:["Veraltet","Stale"],
-  readings:["Temperaturquellen","Temperature sources"],activity:["Quellen für Betriebszustände","Operating status sources"],
-  supply:["WP-Vorlauftemperatur","Heat pump supply temperature"],returnTemp:["WP-Rücklauftemperatur","Heat pump return temperature"],
-  circuit:["Heizkreis-Vorlauftemperatur","Circuit supply temperature"],water:["Speichertemperatur","Tank temperature"],
-  controller:["Reglerstatus","Controller status"],run:["Wärmepumpe läuft","Heat pump running"],heat:["Heizkreis aktiv","Circuit active"],
-  request:["Wärmeanforderung","Circuit demand"],q3:["Trinkwasser-Stellglied Q3","DHW output Q3"],cool:["Kühlkreis aktiv","Cooling active"],
-  mode:["Betriebszustand der Wärmepumpe","Heat pump operating mode"],online:["Gateway online","Gateway online"],
-  circuitChoice:["Heizkreis","Circuit"],
-  optionalMode:["Optional. Nur bei Gateways mit eigenem Sensor für den Betriebszustand.","Optional. Used when the gateway provides a separate operating-mode sensor."],
-  sourceDevice:["Wärmepumpengerät","Heat pump device"],unmapped:["Automatische Zuordnung fehlt","No automatic match"],
-  freshness:["Zeitpunkt der letzten erfolgreichen Abfrage (optional)","Last successful sample timestamp (optional)"],
-  stale_minutes:["Maximales Datenalter","Maximum reading age"],
-  freshHelp:["Nur mit Zeitstempel-Entität. Das Aktualisierungsintervall der Integration berücksichtigen.","Requires a sample timestamp entity. Allow for the integration’s polling interval."],
-  flowHint:["Pfeile zeigen den erwarteten Wasserweg. Q3 meldet den Schaltbefehl. Das Wärmepumpensymbol zeigt den Betrieb an.","Arrows show the expected water path. Q3 reports an output command. The heat pump symbol shows operation."],
+// Keep catalogs together in the single dashboard resource served by Home Assistant.
+const CARD_MESSAGES = {
+  en: {
+    zone: "Heating circuit",
+    appearance: "Diagram appearance",
+    headerControls: "Header and controls",
+    visibleReadings: "Readings and maintenance",
+    mapHelp: "The card matches entities automatically. Clear a selection to restore the automatic match.",
+    choose: "Select an ELCO device in the card editor.",
+    missingDevice: "The selected device is unavailable.",
+    loading: "Matching entities…",
+    registryError: "Could not load entity mappings.",
+    noSource: "No matching entity",
+    auto: "Automatic",
+    layout: "Equipment to show",
+    full: "Heating circuit and hot water",
+    justHeat: "Heating circuit only",
+    justTank: "Hot water only",
+    palette: "Color scheme",
+    original: "Original",
+    automatic: "Automatic",
+    light: "Light",
+    dark: "Dark",
+    density: "Text size",
+    standard: "Standard",
+    compact: "Compact",
+    pump_symbol: "Heat pump symbol",
+    fan: "Fan",
+    clean_horizon: "Ground heat",
+    show_outdoor: "Show outdoor temperature",
+    show_updated: "Show last updated",
+    show_refresh: "Show refresh button",
+    show_enlarge: "Show enlarge button",
+    updated: "Updated",
+    refresh: "Refresh readings",
+    expand: "Enlarge view",
+    collapse: "Exit fullscreen",
+    refreshing: "Requesting refresh",
+    refreshError: "Refresh failed",
+    refreshUnavailable: "Refresh unavailable",
+    show_targets: "Show target temperatures",
+    show_delta: "Show temperature difference (ΔT)",
+    show_maintenance: "Show maintenance status",
+    maintenance: "Maintenance",
+    noneRequired: "None required",
+    oneMessage: "1 message",
+    twoMessages: "2 messages",
+    message: "Message",
+    code: "Code",
+    priority: "Priority",
+    close: "Close",
+    animate: "Enable animations",
+    show_route: "Show expected water path",
+    hp: "Heat pump",
+    hc: "Heating circuit",
+    dhw: "Hot water",
+    outside: "Outdoor",
+    flow: "Supply",
+    ret: "Return",
+    delta: "Difference ΔT",
+    wpTarget: "Target",
+    hkTarget: "Supply target",
+    roomTarget: "Room target",
+    waterTarget: "Comfort target",
+    comfort: "Comfort",
+    reduced: "Reduced",
+    automaticMode: "Automatic",
+    protection: "Protection",
+    on: "Compressor on",
+    off: "Compressor off",
+    running: "Heat pump running",
+    idle: "Heat pump idle",
+    active: "Active",
+    demand: "Demand",
+    ready: "Standby",
+    unknown: "Unknown",
+    na: "N/A",
+    qOn: "Hot-water output on (Q3)",
+    qOff: "Hot-water output off (Q3)",
+    qUnknown: "Hot-water output unknown (Q3)",
+    cooling: "Cooling",
+    defrost: "Defrost",
+    fault: "Fault",
+    offline: "Offline",
+    stale: "Stale",
+    readings: "Temperature sources",
+    activity: "Operating status sources",
+    supply: "Heat pump supply temperature",
+    returnTemp: "Heat pump return temperature",
+    circuit: "Circuit supply temperature",
+    water: "Tank temperature",
+    controller: "Controller status",
+    run: "Heat pump running",
+    heat: "Circuit active",
+    request: "Circuit demand",
+    q3: "DHW output Q3",
+    cool: "Cooling active",
+    mode: "Heat pump operating mode",
+    online: "Gateway online",
+    circuitChoice: "Circuit",
+    optionalMode: "Optional. Used when the gateway provides a separate operating-mode sensor.",
+    sourceDevice: "Heat pump device",
+    unmapped: "No automatic match",
+    freshness: "Last successful sample timestamp (optional)",
+    stale_minutes: "Maximum reading age",
+    freshHelp: "Requires a sample timestamp entity. Allow for the integration’s polling interval.",
+    flowHint: "Arrows show the expected water path. Q3 reports an output command. The heat pump symbol shows operation.",
+    cardName: "ELCO Heat Pump",
+    cardDescription: "Heat pump, heating circuit and hot water in one diagram.",
+    invalidLayout: "Invalid ELCO card layout",
+    invalidZone: "Choose a positive circuit number.",
+    invalidEntities: "Check the entity overrides in the card editor.",
+  },
+  de: {
+    zone: "Heizkreis",
+    appearance: "Diagrammdarstellung",
+    headerControls: "Kopfzeile und Bedienelemente",
+    visibleReadings: "Messwerte und Wartung",
+    mapHelp: "Die Karte ordnet Entitäten automatisch zu. Leere eine Auswahl, um die automatische Zuordnung wiederherzustellen.",
+    choose: "Bitte im Karteneditor ein ELCO-Gerät auswählen.",
+    missingDevice: "Das ausgewählte Gerät ist nicht verfügbar.",
+    loading: "Entitäten werden zugeordnet …",
+    registryError: "Entitäten konnten nicht geladen werden.",
+    noSource: "Keine passende Entität",
+    auto: "Automatisch",
+    layout: "Darstellung",
+    full: "Heizkreis und Warmwasser",
+    justHeat: "Nur Heizkreis",
+    justTank: "Nur Warmwasser",
+    palette: "Farbschema",
+    original: "Original",
+    automatic: "Automatisch",
+    light: "Hell",
+    dark: "Dunkel",
+    density: "Schriftgröße",
+    standard: "Standard",
+    compact: "Kompakt",
+    pump_symbol: "Wärmepumpensymbol",
+    fan: "Lüfterrad",
+    clean_horizon: "Erdwärme",
+    show_outdoor: "Außentemperatur anzeigen",
+    show_updated: "Letzte Aktualisierung anzeigen",
+    show_refresh: "Aktualisieren-Schaltfläche anzeigen",
+    show_enlarge: "Vergrößern-Schaltfläche anzeigen",
+    updated: "Aktualisiert",
+    refresh: "Daten aktualisieren",
+    expand: "Ansicht vergrößern",
+    collapse: "Vollbild schließen",
+    refreshing: "Aktualisierung läuft",
+    refreshError: "Aktualisierung fehlgeschlagen",
+    refreshUnavailable: "Aktualisieren nicht verfügbar",
+    show_targets: "Solltemperaturen anzeigen",
+    show_delta: "Spreizung (ΔT) anzeigen",
+    show_maintenance: "Wartungsstatus anzeigen",
+    maintenance: "Wartung",
+    noneRequired: "Kein Bedarf",
+    oneMessage: "1 Meldung",
+    twoMessages: "2 Meldungen",
+    message: "Meldung",
+    code: "Code",
+    priority: "Priorität",
+    close: "Schließen",
+    animate: "Animationen aktivieren",
+    show_route: "Erwarteten Wasserweg anzeigen",
+    hp: "Wärmepumpe",
+    hc: "Heizkreis",
+    dhw: "Warmwasser",
+    outside: "Außen",
+    flow: "Vorlauf",
+    ret: "Rücklauf",
+    delta: "Spreizung ΔT",
+    wpTarget: "WP-Soll",
+    hkTarget: "Vorlauf-Soll",
+    roomTarget: "Raum-Soll",
+    waterTarget: "Komfort-Soll",
+    comfort: "Komfort",
+    reduced: "Reduziert",
+    automaticMode: "Automatik",
+    protection: "Schutzbetrieb",
+    on: "Verdichter ein",
+    off: "Verdichter aus",
+    running: "Wärmepumpe läuft",
+    idle: "Wärmepumpe aus",
+    active: "Aktiv",
+    demand: "Anforderung",
+    ready: "Bereit",
+    unknown: "Unbekannt",
+    na: "k. A.",
+    qOn: "Warmwasserausgang ein (Q3)",
+    qOff: "Warmwasserausgang aus (Q3)",
+    qUnknown: "Warmwasserausgang unbekannt (Q3)",
+    cooling: "Kühlen",
+    defrost: "Abtauen",
+    fault: "Störung",
+    offline: "Offline",
+    stale: "Veraltet",
+    readings: "Temperaturquellen",
+    activity: "Quellen für Betriebszustände",
+    supply: "WP-Vorlauftemperatur",
+    returnTemp: "WP-Rücklauftemperatur",
+    circuit: "Heizkreis-Vorlauftemperatur",
+    water: "Speichertemperatur",
+    controller: "Reglerstatus",
+    run: "Wärmepumpe läuft",
+    heat: "Heizkreis aktiv",
+    request: "Wärmeanforderung",
+    q3: "Trinkwasser-Stellglied Q3",
+    cool: "Kühlkreis aktiv",
+    mode: "Betriebszustand der Wärmepumpe",
+    online: "Gateway online",
+    circuitChoice: "Heizkreis",
+    optionalMode: "Optional. Nur bei Gateways mit eigenem Sensor für den Betriebszustand.",
+    sourceDevice: "Wärmepumpengerät",
+    unmapped: "Automatische Zuordnung fehlt",
+    freshness: "Zeitpunkt der letzten erfolgreichen Abfrage (optional)",
+    stale_minutes: "Maximales Datenalter",
+    freshHelp: "Nur mit Zeitstempel-Entität. Das Aktualisierungsintervall der Integration berücksichtigen.",
+    flowHint: "Pfeile zeigen den erwarteten Wasserweg. Q3 meldet den Schaltbefehl. Das Wärmepumpensymbol zeigt den Betrieb an.",
+    cardName: "ELCO Wärmepumpe",
+    cardDescription: "Wärmepumpe, Heizkreis und Warmwasser in einem Diagramm.",
+    invalidLayout: "Ungültige Darstellung der ELCO-Karte.",
+    invalidZone: "Bitte eine positive Heizkreisnummer wählen.",
+    invalidEntities: "Bitte die Entitätszuordnung im Karteneditor prüfen.",
+  },
+  fr: {
+    zone: "Circuit de chauffage",
+    appearance: "Aspect du schéma",
+    headerControls: "En-tête et commandes",
+    visibleReadings: "Mesures et entretien",
+    mapHelp: "La carte associe les entités automatiquement. Effacez une sélection pour rétablir l’association automatique.",
+    choose: "Sélectionnez un appareil ELCO dans l’éditeur de carte.",
+    missingDevice: "L’appareil sélectionné est indisponible.",
+    loading: "Recherche des entités…",
+    registryError: "Impossible de charger les associations d’entités.",
+    noSource: "Aucune entité correspondante",
+    auto: "Automatique",
+    layout: "Équipements à afficher",
+    full: "Chauffage et eau chaude",
+    justHeat: "Chauffage seul",
+    justTank: "Eau chaude seule",
+    palette: "Palette de couleurs",
+    original: "Originale",
+    automatic: "Automatique",
+    light: "Claire",
+    dark: "Sombre",
+    density: "Taille du texte",
+    standard: "Standard",
+    compact: "Compacte",
+    pump_symbol: "Symbole de la pompe à chaleur",
+    fan: "Ventilateur",
+    clean_horizon: "Géothermie",
+    show_outdoor: "Afficher la température extérieure",
+    show_updated: "Afficher la dernière actualisation",
+    show_refresh: "Afficher le bouton d’actualisation",
+    show_enlarge: "Afficher le bouton d’agrandissement",
+    updated: "Mis à jour",
+    refresh: "Actualiser les mesures",
+    expand: "Agrandir la vue",
+    collapse: "Quitter le plein écran",
+    refreshing: "Actualisation en cours",
+    refreshError: "Échec de l’actualisation",
+    refreshUnavailable: "Actualisation indisponible",
+    show_targets: "Afficher les consignes",
+    show_delta: "Afficher l’écart de température (ΔT)",
+    show_maintenance: "Afficher l’état de l’entretien",
+    maintenance: "Entretien",
+    noneRequired: "Aucun requis",
+    oneMessage: "1 message",
+    twoMessages: "2 messages",
+    message: "Message",
+    code: "Code",
+    priority: "Priorité",
+    close: "Fermer",
+    animate: "Activer les animations",
+    show_route: "Afficher le trajet prévu de l’eau",
+    hp: "Pompe à chaleur",
+    hc: "Chauffage",
+    dhw: "Eau chaude",
+    outside: "Extérieur",
+    flow: "Départ",
+    ret: "Retour",
+    delta: "Écart ΔT",
+    wpTarget: "Consigne",
+    hkTarget: "Cons. départ",
+    roomTarget: "Cons. amb.",
+    waterTarget: "Cons. confort",
+    comfort: "Confort",
+    reduced: "Réduit",
+    automaticMode: "Auto",
+    protection: "Hors gel",
+    on: "Compresseur en marche",
+    off: "Compresseur arrêté",
+    running: "PAC en marche",
+    idle: "PAC en veille",
+    active: "Actif",
+    demand: "Demande",
+    ready: "En veille",
+    unknown: "Inconnu",
+    na: "N/D",
+    qOn: "Sortie ECS active (Q3)",
+    qOff: "Sortie ECS inactive (Q3)",
+    qUnknown: "Sortie ECS inconnue (Q3)",
+    cooling: "Rafraîchissement",
+    defrost: "Dégivrage",
+    fault: "Défaut",
+    offline: "Hors ligne",
+    stale: "Données périmées",
+    readings: "Sources des températures",
+    activity: "Sources des états de fonctionnement",
+    supply: "Température de départ de la pompe à chaleur",
+    returnTemp: "Température de retour de la pompe à chaleur",
+    circuit: "Température de départ du circuit",
+    water: "Température du ballon",
+    controller: "État du régulateur",
+    run: "Pompe à chaleur en marche",
+    heat: "Circuit de chauffage actif",
+    request: "Demande de chaleur du circuit",
+    q3: "Sortie ECS Q3",
+    cool: "Rafraîchissement actif",
+    mode: "Mode de la pompe à chaleur",
+    online: "Passerelle en ligne",
+    circuitChoice: "Circuit",
+    optionalMode: "Facultatif. Utilisé si la passerelle fournit un capteur de mode de fonctionnement distinct.",
+    sourceDevice: "Pompe à chaleur",
+    unmapped: "Aucune association automatique",
+    freshness: "Horodatage du dernier relevé réussi (facultatif)",
+    stale_minutes: "Âge maximal des relevés",
+    freshHelp: "Sélectionnez une entité d’horodatage et tenez compte de l’intervalle d’interrogation de l’intégration.",
+    flowHint: "Les flèches indiquent le trajet prévu de l’eau. Q3 indique la commande de sortie. Le symbole de la pompe à chaleur indique son fonctionnement.",
+    cardName: "Pompe à chaleur ELCO",
+    cardDescription: "Pompe à chaleur, circuit de chauffage et eau chaude sur un même schéma.",
+    invalidLayout: "Disposition de carte ELCO invalide.",
+    invalidZone: "Choisissez un numéro de circuit positif.",
+    invalidEntities: "Vérifiez les entités sélectionnées dans l’éditeur de carte.",
+  },
 };
+
+function profileLanguage(hass) {
+  return hass?.language || hass?.locale?.language || document.documentElement?.lang || "en";
+}
+
 function translator(hass) {
-  const de = (hass?.language || hass?.locale?.language || "en").toLowerCase().startsWith("de");
-  return key => NAMES[key]?.[de ? 0 : 1] ?? key;
+  const language = profileLanguage(hass).toLowerCase().replaceAll("_", "-");
+  const parts = language.split("-");
+  const catalogs = [];
+  while (parts.length) {
+    const tag = parts.join("-");
+    if (Object.hasOwn(CARD_MESSAGES, tag)) catalogs.push(CARD_MESSAGES[tag]);
+    parts.pop();
+  }
+  return key => {
+    for (const catalog of catalogs) {
+      if (Object.hasOwn(catalog, key)) return catalog[key];
+    }
+    return CARD_MESSAGES.en[key] ?? key;
+  };
 }
 
 // Ordered, domain-qualified integration keys. Attribute sources use the HA display unit.
@@ -389,26 +694,40 @@ function temperature(hass, source) {
 }
 function numberFormat(hass) {
   const profile = hass.locale || {};
-  const language = profile.language || hass.language || "en";
+  const language = profileLanguage(hass).replaceAll("_", "-");
   const locale = ({comma_decimal:"en-US",decimal_comma:"de-DE",space_comma:"fr-FR",system:globalThis.navigator?.language})[profile.number_format] || language;
   return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:profile.number_format!=="none"});
 }
+// BSB line 8006, Brötje RVS 61 replacement-controller manual, table 13.
+// https://polo.broetje.de/pdf/ma-ersatzregler_rvs_61_fuerrvs_51_bsw_a.serie_e_7306074-02.pdf#page=167
+// Unknown codes
+// are deliberately opaque. Text matching supports older sensors and manual overrides.
+const BSB_STATUS = new Map([
+  [2, "fault"], [25, "idle"], [51, "idle"],
+  [44, "on"], [45, "on"], [46, "on"], [47, "on"],
+  [125, "defrost"], [192, "defrost"], [193, "defrost"], [194, "defrost"], [195, "defrost"],
+  [127, "cooling"], [128, "cooling"], [207, "cooling"], [208, "cooling"],
+  [209, "cooling"], [210, "cooling"],
+]);
+
 function operation(hass, sources, config, now) {
   const read = role => String(sample(hass,sources[role])?.value ?? "").trim();
   const raw = read("controller"), mode = read("mode").toLowerCase();
-  const controller = raw.toLowerCase();
-  const directOn = /^(?:compressor|verdichter)\s*(?:1|2)?\s*(?:on|ein)$/.test(controller);
-  const directIdle = /^(?:no request|keine anforderung|standby|bereitschaft)$/.test(controller);
+  const code = sample(hass, sources.controller)?.entity.attributes?.status_code;
+  const controllerState = BSB_STATUS.get(code);
+  const legacyText = code === undefined ? raw.toLowerCase() : "";
+  const directOn = controllerState === "on" || /^(?:compressor|verdichter)\s*(?:1|2)?\s*(?:on|ein)$/.test(legacyText);
+  const directIdle = controllerState === "idle" || /^(?:no request|keine anforderung|standby|bereitschaft)$/.test(legacyText);
   const run = flag(hass,sources.run);
   const conflict = (directOn && run===false) || (directIdle && run===true);
   const running = conflict ? null : directOn ? true : directIdle ? false : run;
   const heat = flag(hass,sources.heat,"heat"), cool = flag(hass,sources.cool,"cool");
   const request = flag(hass,sources.request), q3 = flag(hass,sources.q3);
-  const words = controller+" "+mode;
+  const words = legacyText+" "+mode;
   let special = "";
-  if (/abtau|defrost/.test(words)) special="defrost";
-  else if (/fault|störung|system_fail|soft_fail/.test(words)) special="fault";
-  else if (cool===true || /cooling|kühl/.test(words)) special="cooling";
+  if (controllerState === "fault" || /fault|störung|system_fail|soft_fail/.test(words)) special="fault";
+  else if (controllerState === "defrost" || /abtau|defrost/.test(words)) special="defrost";
+  else if (controllerState === "cooling" || cool===true || /cooling|kühl/.test(words)) special="cooling";
   const stamp=sample(hass,sources.freshness);
   const limit=config.stale_minutes ?? 150;
   const sampleTime=stamp ? Date.parse(stamp.value) : NaN;
@@ -481,10 +800,10 @@ template.content.querySelector("style").textContent += `
 class DeviceView extends HTMLElement {
   set hass(value) { this._hass=value; this.updateView(); }
   setConfig(config) {
-    if (!config || (config.layout && !["full","justHeat","justTank"].includes(config.layout))) throw new Error("Invalid ELCO card layout");
-    if (config.zone!=null && (!Number.isInteger(Number(config.zone)) || Number(config.zone)<1)) throw new Error("Choose a positive circuit number.");
+    if (!config || (config.layout && !["full","justHeat","justTank"].includes(config.layout))) throw new Error(translator(this._hass)("invalidLayout"));
+    if (config.zone!=null && (!Number.isInteger(Number(config.zone)) || Number(config.zone)<1)) throw new Error(translator(this._hass)("invalidZone"));
     if (config.entities!=null && (typeof config.entities!=="object" || Array.isArray(config.entities) ||
-      Object.entries(config.entities).some(([key,id])=>!(key in SOURCES) || (id!=null && (typeof id!=="string" || (id && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id))))))) throw new Error("Check the entity overrides in the card editor.");
+      Object.entries(config.entities).some(([key,id])=>!(key in SOURCES) || (id!=null && (typeof id!=="string" || (id && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id))))))) throw new Error(translator(this._hass)("invalidEntities"));
     this._config={...OPTIONS,...config};
     if(this._config.palette==="system")this._config.palette="light";
     this._sourceKey=null;
@@ -645,7 +964,7 @@ class ElcoHeatPumpCard extends DeviceView {
   }
   draw(notice) {
     const hass=this._hass,cfg=this._config,src=this._sources;
-    const lang=hass.language || hass.locale?.language || "en";
+    const lang=profileLanguage(hass);
     const unit=hass.config?.unit_system?.temperature==="°F"?"°F":"°C";
     const now=Date.now();
     const signals=operation(hass,src,cfg,now);
@@ -818,7 +1137,7 @@ class ElcoHeatPumpEditor extends DeviceView {
   draw(notice) {
     const hass=this._hass,cfg=this._config,t=translator(hass),device=this._sourceDevice;
     const choices=this._zones.includes(this._zone)?this._zones:[...this._zones,this._zone].sort((a,b)=>a-b);
-    const language=hass.language || hass.locale?.language || "en";
+    const language=profileLanguage(hass);
     const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness)]);
     this.form.hass=hass;
     if(this._structure!==structure){
@@ -876,5 +1195,7 @@ if(!customElements.get(TYPE))customElements.define(TYPE,ElcoHeatPumpCard);
 if(!customElements.get(TYPE+"-editor"))customElements.define(TYPE+"-editor",ElcoHeatPumpEditor);
 window.customCards ??= [];
 if(!window.customCards.some(card=>card.type===TYPE))window.customCards.push({
-  type:TYPE,name:"ELCO Heat Pump",description:"Heat pump, heating circuit and hot water in one diagram.",preview:true,
+  type:TYPE, preview:true,
+  get name() { return translator()("cardName"); },
+  get description() { return translator()("cardDescription"); },
 });

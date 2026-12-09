@@ -1,0 +1,264 @@
+{
+  "title": "ELCO Aerotop",
+  "common": {
+    "holiday": "Vacances chauffage",
+    "holiday_reduced": "Vacances chauffage (réduit)",
+    "holiday_protection": "Vacances chauffage (hors gel)",
+    "holiday_description": "Période de vacances du circuit de chauffage ELCO BSB"
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connexion à ELCO Remocon.net",
+        "description": "Saisissez vos identifiants Remocon.net. Laissez le champ de l’identifiant de passerelle vide pour rechercher les passerelles de votre compte.",
+        "data": {
+          "username": "Adresse e-mail",
+          "password": "Mot de passe",
+          "base_url": "URL de Remocon.net",
+          "gateway_id": "Identifiant de passerelle"
+        }
+      },
+      "gateway": {
+        "title": "Choisir une passerelle",
+        "description": "Plusieurs passerelles sont associées à votre compte. Choisissez celle à intégrer.",
+        "data": {
+          "gateway_id": "Passerelle"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnexion à ELCO Remocon.net",
+        "data": {
+          "username": "Adresse e-mail",
+          "password": "Mot de passe"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossible de se connecter à Remocon.net",
+      "invalid_auth": "Adresse e-mail ou mot de passe incorrect",
+      "invalid_gateway_id": "Saisissez un identifiant de passerelle ou l’URL du tableau de bord de l’installation Remocon",
+      "no_gateways": "Aucune passerelle trouvée sur ce compte",
+      "unknown": "Erreur inattendue",
+      "gateway_access_denied": "Ce compte ne peut pas accéder à la passerelle configurée",
+      "unsupported_controller": "Cette famille de régulateurs n’est pas prise en charge"
+    },
+    "abort": {
+      "already_configured": "Cette passerelle est déjà configurée",
+      "no_gateways": "Aucune passerelle trouvée sur ce compte",
+      "reauth_successful": "Authentification mise à jour"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options d’ELCO Aerotop",
+        "data": {
+          "scan_interval": "Intervalle d’interrogation en secondes"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "automatic_thermoregulation": { "name": "Régulation thermique automatique" },
+      "controller_error": { "name": "Défaut du régulateur" },
+      "dhw_boost": { "name": "Marche forcée de l’eau chaude sanitaire" },
+      "dhw_enabled": { "name": "Eau chaude sanitaire activée" },
+      "dhw_temperature_error": { "name": "Défaut de la sonde de température d’eau chaude sanitaire" },
+      "flame_on": { "name": "Flamme présente" },
+      "gateway_online": { "name": "Passerelle en ligne" },
+      "dhw_output_active": { "name": "Sortie ECS active (Q3)" },
+      "heat_pump_running": { "name": "Pompe à chaleur en marche" },
+      "holiday_active": { "name": "Vacances en cours" },
+      "outside_temperature_error": { "name": "Défaut de la sonde de température extérieure" },
+      "quiet_mode": { "name": "Mode silencieux" },
+      "resistor_on": { "name": "Résistance d’appoint active" },
+      "zone_cooling_active": { "name": "Zone {zone} – Rafraîchissement actif" },
+      "zone_heat_request": { "name": "Zone {zone} – Demande de chaleur" },
+      "zone_heating_active": { "name": "Zone {zone} – Chauffage actif" },
+      "zone_pilot": { "name": "Zone {zone} – Zone pilote" },
+      "zone_room_temperature_error": { "name": "Zone {zone} – Défaut de la sonde d’ambiance" }
+    },
+    "button": {
+      "refresh": { "name": "Actualiser" },
+      "zone_cancel_holiday": { "name": "Zone {zone} – Annuler les vacances" }
+    },
+    "calendar": {
+      "zone_holidays": { "name": "Zone {zone} – Vacances" }
+    },
+    "climate": {
+      "zone_thermostat": { "name": "Zone {zone} – Thermostat" }
+    },
+    "date": {
+      "holiday_end": { "name": "Fin des vacances à programmer" },
+      "holiday_start": { "name": "Début des vacances à programmer" },
+      "zone_holiday_until": { "name": "Zone {zone} – Fin des vacances" }
+    },
+    "number": {
+      "dhw_comfort_temperature": { "name": "Température de confort de l’eau chaude sanitaire" },
+      "dhw_reduced_temperature": { "name": "Température réduite de l’eau chaude sanitaire" },
+      "dhw_scheduled_comfort_temperature": { "name": "Température de confort programmée de l’eau chaude sanitaire" },
+      "heating_circuit_frost_protection_setpoint_714": { "name": "Circuit de chauffage 714 – Consigne hors gel" },
+      "heating_curve_slope_720": { "name": "Circuit de chauffage 720 – Pente de la courbe de chauffe" },
+      "summer_winter_heating_limit_730": { "name": "Circuit de chauffage 730 – Limite de chauffe été/hiver" },
+      "zone_comfort_temperature": { "name": "Zone {zone} – Température de confort" },
+      "zone_cooling_comfort_temperature": { "name": "Zone {zone} – Température de confort en rafraîchissement" },
+      "zone_cooling_flow_offset": { "name": "Zone {zone} – Décalage de la température de départ en rafraîchissement" },
+      "zone_cooling_flow_temperature": { "name": "Zone {zone} – Température de départ en rafraîchissement" },
+      "zone_cooling_reduced_temperature": { "name": "Zone {zone} – Température réduite en rafraîchissement" },
+      "zone_heating_flow_offset": { "name": "Zone {zone} – Décalage de la température de départ en chauffage" },
+      "zone_heating_flow_temperature": { "name": "Zone {zone} – Température de départ en chauffage" },
+      "zone_off_season_cooling_comfort_temperature": { "name": "Zone {zone} – Température de confort en rafraîchissement hors saison" },
+      "zone_off_season_heating_comfort_temperature": { "name": "Zone {zone} – Température de confort en chauffage hors saison" },
+      "zone_reduced_temperature": { "name": "Zone {zone} – Température réduite" }
+    },
+    "select": {
+      "dhw_mode": { "name": "Mode eau chaude sanitaire" },
+      "plant_mode": { "name": "Mode de l’installation" },
+      "zone_holiday_operating_level": { "name": "Zone {zone} – Régime pendant les vacances" },
+      "zone_mode": { "name": "Zone {zone} – Mode" }
+    },
+    "sensor": {
+      "galevo_estimated_jaz": { "name": "Facteur de performance saisonnier estimé – Année civile précédente" },
+      "account_language": { "name": "Langue du compte" },
+      "annual_energy_input_cooling": { "name": "Bilan énergétique annuel {slot} – Énergie consommée en rafraîchissement" },
+      "annual_energy_input_dhw": { "name": "Bilan énergétique annuel {slot} – Énergie consommée pour l’ECS" },
+      "annual_energy_input_heating": { "name": "Bilan énergétique annuel {slot} – Énergie consommée en chauffage" },
+      "annual_energy_record_date": { "name": "Bilan énergétique annuel {slot} – Date de clôture" },
+      "annual_heat_delivered_dhw": { "name": "Bilan énergétique annuel {slot} – Chaleur fournie pour l’ECS" },
+      "annual_heat_delivered_heating": { "name": "Bilan énergétique annuel {slot} – Chaleur fournie pour le chauffage" },
+      "annual_performance_factor": { "name": "Bilan énergétique annuel {slot} – Facteur de performance annuel" },
+      "annual_refrigeration_delivered": { "name": "Bilan énergétique annuel {slot} – Énergie frigorifique fournie" },
+      "appliance_model": { "name": "Modèle de l’appareil" },
+      "appliance_serial": { "name": "Numéro de série de l’appareil" },
+      "automated_monitoring_circulation": { "name": "État de la circulation" },
+      "automated_monitoring_combustion": { "name": "État de la combustion" },
+      "automated_monitoring_hydraulic_pressure": { "name": "État de la pression hydraulique" },
+      "automated_monitoring_other": { "name": "État des autres fonctions de l’appareil" },
+      "automated_monitoring_refrigerant_circuit": { "name": "État du circuit frigorifique" },
+      "buffer_comfort_cooling_temperature": { "name": "Ballon tampon – Température de confort en rafraîchissement" },
+      "buffer_comfort_heating_temperature": { "name": "Ballon tampon – Température de confort en chauffage" },
+      "buffer_control_mode": { "name": "Mode de régulation du ballon tampon" },
+      "buffer_economy_cooling_temperature": { "name": "Ballon tampon – Température économique en rafraîchissement" },
+      "buffer_economy_heating_temperature": { "name": "Ballon tampon – Température économique en chauffage" },
+      "bus_devices": { "name": "Appareils sur le bus" },
+      "ch_backup_resistance": {
+        "name": "Chauffage d’appoint du circuit de chauffage",
+        "state": { "off": "Arrêt", "on": "Marche" }
+      },
+      "heat_pump_controller_status": {
+        "name": "État de la pompe à chaleur indiqué par le régulateur",
+        "state_attributes": { "status_code": { "name": "Code d’état du régulateur" } }
+      },
+      "controller_clock": { "name": "Horloge du régulateur" },
+      "controller_error_count": { "name": "Nombre de défauts du régulateur" },
+      "cooling_2_flow_setpoint": { "name": "Consigne de départ du circuit de rafraîchissement 2" },
+      "cooling_2_flow_temperature": { "name": "Température de départ du circuit de rafraîchissement 2" },
+      "dhw_current_temperature": { "name": "Température de l’eau chaude sanitaire" },
+      "dhw_operation": { "name": "Régime de l’eau chaude sanitaire" },
+      "dhw_target_temperature": { "name": "Consigne de température de l’eau chaude sanitaire" },
+      "energy_cooling_last_12_complete_months": { "name": "Énergie de rafraîchissement des 12 derniers mois complets" },
+      "energy_cooling_last_24_hours": { "name": "Énergie de rafraîchissement des dernières 24 heures" },
+      "energy_cooling_last_7_days": { "name": "Énergie de rafraîchissement des 7 derniers jours" },
+      "energy_cooling_last_month": { "name": "Énergie de rafraîchissement du dernier mois complet" },
+      "energy_dhw_last_12_complete_months": { "name": "Énergie pour l’ECS des 12 derniers mois complets" },
+      "energy_dhw_last_24_hours": { "name": "Énergie pour l’ECS des dernières 24 heures" },
+      "energy_dhw_last_7_days": { "name": "Énergie pour l’ECS des 7 derniers jours" },
+      "energy_dhw_last_month": { "name": "Énergie pour l’ECS du dernier mois complet" },
+      "energy_heating_last_12_complete_months": { "name": "Énergie de chauffage des 12 derniers mois complets" },
+      "energy_heating_last_24_hours": { "name": "Énergie de chauffage des dernières 24 heures" },
+      "energy_heating_last_7_days": { "name": "Énergie de chauffage des 7 derniers jours" },
+      "energy_heating_last_month": { "name": "Énergie de chauffage du dernier mois complet" },
+      "gateway_firmware": { "name": "Version du micrologiciel de la passerelle" },
+      "gateway_serial": { "name": "Numéro de série de la passerelle" },
+      "gateway_signal_level": { "name": "Niveau du signal de la passerelle" },
+      "heat_pump_flow_setpoint": { "name": "Consigne de départ de la pompe à chaleur" },
+      "heat_pump_flow_temperature": { "name": "Température de départ de la pompe à chaleur" },
+      "heat_pump_gas_temperature": { "name": "Température du gaz de la pompe à chaleur" },
+      "heat_pump_mode": {
+        "name": "Mode de la pompe à chaleur",
+        "state": {
+          "off": "Arrêt",
+          "standby": "Veille",
+          "cooling": "Rafraîchissement",
+          "heating": "Chauffage",
+          "booster_heating": "Chauffage renforcé",
+          "booster_cooling": "Rafraîchissement renforcé",
+          "rating_heating_mode": "Chauffage en régime nominal",
+          "rating_cooling_mode": "Rafraîchissement en régime nominal",
+          "freeze_protection": "Protection hors gel",
+          "defrost": "Dégivrage",
+          "high_temperature_protection": "Protection contre les températures élevées",
+          "timeguard": "Temporisation de protection",
+          "system_fail": "Défaut du système",
+          "hard_system_fail": "Défaut bloquant du système",
+          "pump_down": "Récupération du fluide frigorigène",
+          "soft_fail_mode": "Mode dégradé",
+          "rating_only_fan": "Ventilateur seul en régime nominal",
+          "cascade_heating": "Chauffage en cascade",
+          "cascade_cooling": "Rafraîchissement en cascade"
+        }
+      },
+      "heat_pump_outside_air_temperature": { "name": "Température de l’air extérieur de la pompe à chaleur" },
+      "heat_pump_return_temperature": { "name": "Température de retour de la pompe à chaleur" },
+      "heating_circuit_comfort_setpoint_710": { "name": "Circuit de chauffage 710 – Consigne de confort" },
+      "heating_circuit_flow_setpoint_temperature": { "name": "Consigne de départ du circuit de chauffage" },
+      "heating_circuit_flow_temperature": { "name": "Température de départ du circuit de chauffage" },
+      "heating_circuit_frost_protection_setpoint_714": { "name": "Circuit de chauffage 714 – Consigne hors gel" },
+      "heating_circuit_operating_mode_700": { "name": "Circuit de chauffage 700 – Régime de fonctionnement" },
+      "heating_circuit_pressure": { "name": "Pression du circuit de chauffage" },
+      "heating_circuit_reduced_setpoint_712": { "name": "Circuit de chauffage 712 – Consigne réduite" },
+      "heating_curve_slope_720": { "name": "Circuit de chauffage 720 – Pente de la courbe de chauffe" },
+      "hot_gas_temperature": { "name": "Température des gaz chauds" },
+      "last_successful_update": { "name": "Dernière actualisation réussie" },
+      "maintenance_code_1": { "name": "Code de maintenance 1" },
+      "maintenance_code_2": { "name": "Code de maintenance 2" },
+      "maintenance_priority_1": { "name": "Priorité de maintenance 1" },
+      "maintenance_priority_2": { "name": "Priorité de maintenance 2" },
+      "online_outdoor_temperature": { "name": "Température extérieure en ligne" },
+      "outside_temperature": { "name": "Température extérieure" },
+      "owner_mobile_phone": { "name": "Téléphone mobile du propriétaire" },
+      "owner_phone": { "name": "Téléphone du propriétaire" },
+      "plant_location": { "name": "Emplacement de l’installation" },
+      "plant_mode_status": { "name": "État du mode de l’installation" },
+      "plant_name": { "name": "Nom de l’installation" },
+      "plant_owner": { "name": "Propriétaire de l’installation" },
+      "plant_status": { "name": "État de l’installation" },
+      "predictive_maintenance_count": { "name": "Nombre d’avis de maintenance prédictive" },
+      "source_outlet_temperature": { "name": "Température de sortie de la source" },
+      "source_outlet_temperature_minimum": { "name": "Température minimale de sortie de la source" },
+      "heat_pump_heat_output": { "name": "Puissance thermique fournie par la pompe à chaleur" },
+      "heat_pump_evaporator_heat_absorption": { "name": "Puissance thermique absorbée par l’évaporateur" },
+      "heat_pump_electrical_input_power": { "name": "Puissance électrique absorbée par la pompe à chaleur" },
+      "heat_pump_instantaneous_cop": { "name": "COP instantané de la pompe à chaleur" },
+      "heat_pump_water_flow_rate": { "name": "Débit d’eau de la pompe à chaleur" },
+      "summer_winter_heating_limit_730": { "name": "Circuit de chauffage 730 – Limite de chauffe été/hiver" },
+      "weather": { "name": "Météo" },
+      "zone_cooling_comfort_temperature": { "name": "Zone {zone} – Température de confort en rafraîchissement" },
+      "zone_cooling_flow_offset": { "name": "Zone {zone} – Décalage de la température de départ en rafraîchissement" },
+      "zone_cooling_flow_temperature": { "name": "Zone {zone} – Température de départ en rafraîchissement" },
+      "zone_cooling_holiday_temperature": { "name": "Zone {zone} – Température de vacances en rafraîchissement" },
+      "zone_cooling_protection_temperature": { "name": "Zone {zone} – Température de protection en rafraîchissement" },
+      "zone_cooling_reduced_temperature": { "name": "Zone {zone} – Température réduite en rafraîchissement" },
+      "zone_derogation_temperature": { "name": "Zone {zone} – Température de dérogation" },
+      "zone_desired_temperature": { "name": "Zone {zone} – Consigne d’ambiance" },
+      "zone_heating_flow_offset": { "name": "Zone {zone} – Décalage de la température de départ en chauffage" },
+      "zone_heating_flow_temperature": { "name": "Zone {zone} – Température de départ en chauffage" },
+      "zone_heating_holiday_temperature": { "name": "Zone {zone} – Température de vacances en chauffage" },
+      "zone_heating_protection_temperature": { "name": "Zone {zone} – Température de protection en chauffage" },
+      "zone_holiday_operating_level": { "name": "Zone {zone} – Régime pendant les vacances" },
+      "zone_mode": { "name": "Zone {zone} – Mode" },
+      "zone_name": { "name": "Zone {zone} – Nom" },
+      "zone_room_temperature": { "name": "Zone {zone} – Température ambiante" }
+    },
+    "switch": {
+      "automatic_thermoregulation": { "name": "Régulation thermique automatique" },
+      "domestic_hot_water_boost": { "name": "Marche forcée de l’eau chaude sanitaire" },
+      "holiday": { "name": "Vacances" },
+      "quiet_mode": { "name": "Mode silencieux" }
+    },
+    "water_heater": {
+      "domestic_hot_water": { "name": "Eau chaude sanitaire" }
+    }
+  }
+}

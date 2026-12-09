@@ -143,6 +143,24 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
         )
 
 
+class ElcoControllerStatusSensor(ElcoAerotopEntity, SensorEntity):
+    """Expose the gateway's original status label together with the numeric BSB code."""
+
+    @property
+    def native_value(self) -> str | None:
+        status = self.coordinator.heat_pump_controller_status
+        return status.label if status else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.heat_pump_controller_status is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int] | None:
+        status = self.coordinator.heat_pump_controller_status
+        return {"status_code": status.code} if status else None
+
+
 class ElcoBsbLiveSensor(ElcoAerotopEntity, SensorEntity):
     """One optional read-only generator diagnostic in Remocon engineering units."""
 
@@ -495,12 +513,7 @@ def _create_entities(
     bsb_family = data.discovery.system_type != SYSTEM_TYPE_GALEVO
 
     if data.discovery.system_type == SYSTEM_TYPE_BSB and features.get("hpSys") is True:
-        status = ElcoSensor(
-            coordinator,
-            "heat_pump_controller_status",
-            lambda _: coordinator.heat_pump_controller_status,
-            available_fn=lambda _: coordinator.heat_pump_controller_status is not None,
-        )
+        status = ElcoControllerStatusSensor(coordinator, "heat_pump_controller_status")
         if status.native_value is not None or status.has_registry_entry("sensor"):
             entities.append(status)
         for key, address in BSB_LIVE_POINTS.items():

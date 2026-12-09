@@ -67,6 +67,7 @@ async def test_upgrade_preserves_entities_and_removes_only_own_trial_cache(hass,
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.minor_version == CONFIG_ENTRY_MINOR_VERSION
     assert hass.states.get(status.entity_id).state == "Compressor on"
+    assert hass.states.get(status.entity_id).attributes["status_code"] == 46
     assert hass.states.get(output.entity_id).state == "off"
 
     points[STATUS_ADDRESS] = {"valueAsNumber": 83}
@@ -74,6 +75,7 @@ async def test_upgrade_preserves_entities_and_removes_only_own_trial_cache(hass,
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(status.entity_id).state == "83"
+    assert hass.states.get(status.entity_id).attributes["status_code"] == 83
     assert hass.states.get(output.entity_id).state == "unavailable"
 
     del points[STATUS_ADDRESS]
@@ -81,6 +83,7 @@ async def test_upgrade_preserves_entities_and_removes_only_own_trial_cache(hass,
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(status.entity_id).state == "unavailable"
+    assert "status_code" not in hass.states.get(status.entity_id).attributes
     assert hass.states.get(output.entity_id).state == "on"
     assert "operating_status_trial" not in await async_get_config_entry_diagnostics(hass, entry)
     assert await old_store(hass, entry.entry_id).async_load() is None
