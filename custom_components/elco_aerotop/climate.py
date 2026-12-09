@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.temperature import display_temp
 
 from .capabilities import supports_native_thermostat
-from .const import GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
+from .const import DOMAIN, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .control_mapping import (
     ZONE_MODE_COMFORT,
     ZONE_MODE_REDUCED,
@@ -173,13 +173,17 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         """Edit the matching setpoint in a direct operating mode."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
-            raise HomeAssistantError("A target temperature is required")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="target_required")
         cooling = self._is_cooling
         if cooling is None:
-            raise HomeAssistantError("Remocon did not report the current plant season")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="season_unavailable"
+            )
         mode = self._zone.mode.value
         if self._is_bsb and mode not in (ZONE_MODE_COMFORT, ZONE_MODE_REDUCED):
-            raise HomeAssistantError("Select Comfort or Reduced before editing the thermostat")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="select_direct_mode"
+            )
         kind = "reduced" if self._is_bsb and mode == ZONE_MODE_REDUCED else "comfort"
         await self.coordinator.async_set_zone_temperature(
             self._zone_number,
@@ -197,7 +201,11 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
                 cooling=self._is_cooling,
             )
         except ValueError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_hvac_mode",
+                translation_placeholders={"mode": str(hvac_mode)},
+            ) from err
         await self.coordinator.async_set_zone_mode(self._zone_number, mode)
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
@@ -205,7 +213,11 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
         try:
             mode = zone_mode_for_preset(self._zone.mode, preset_mode)
         except ValueError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_preset",
+                translation_placeholders={"preset": preset_mode},
+            ) from err
         await self.coordinator.async_set_zone_mode(self._zone_number, mode)
 
 

@@ -14,6 +14,7 @@ from homeassistant.helpers.entity import EntityCategory
 from .bsb_controls import BSB_NUMBER_CONTROL_SPECS, BsbNumberControlSpec, bsb_point_number
 from .capabilities import supports_cooling, supports_scheduled_dhw_comfort_write
 from .const import (
+    DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
     SYSTEM_TYPE_GALEVO,
@@ -234,7 +235,7 @@ def _zone_temperature_number(
 
     async def write(value: float) -> None:
         if retired_off_season:
-            raise HomeAssistantError("Off-season writes can change the active Galevo target")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="off_season_target")
         await coordinator.async_set_zone_temperature(zone_number, kind, value)
 
     return ElcoTemperatureNumber(

@@ -6,6 +6,14 @@
     "holiday_protection": "Vacances chauffage (hors gel)",
     "holiday_description": "Période de vacances du circuit de chauffage ELCO BSB"
   },
+  "exceptions": {
+    "target_required": { "message": "Une température de consigne est requise" },
+    "season_unavailable": { "message": "Remocon n’a pas indiqué la saison de fonctionnement de l’installation" },
+    "select_direct_mode": { "message": "Sélectionnez Confort ou Réduit avant de modifier le thermostat" },
+    "off_season_target": { "message": "Une modification hors saison peut changer la consigne Galevo active" },
+    "unsupported_hvac_mode": { "message": "Mode de chauffage ou de rafraîchissement non pris en charge : {mode}" },
+    "unsupported_preset": { "message": "Préréglage non pris en charge : {preset}" }
+  },
   "config": {
     "step": {
       "user": {

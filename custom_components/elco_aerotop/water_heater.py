@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .capabilities import supports_native_water_heater
-from .const import GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
+from .const import DOMAIN, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .control_mapping import (
     DHW_MODE_ON,
     DHW_MODE_PERFORMANCE,
@@ -125,7 +125,7 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         """Set the DHW comfort target and optional operating mode."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
-            raise HomeAssistantError("A target temperature is required")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="target_required")
         operation = kwargs.get("operation_mode")
         mode = None
         if operation is not None:

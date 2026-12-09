@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, FIXTURE, GATEWAY_ID, existing_entry, fake_gateway, make_entry
 
@@ -51,6 +52,21 @@ def test_translation_catalogs_cover_setup_options_and_entity_names(file):
         ), path
         if path[0] == "entity":
             assert path[-1] == "name" or (path[1] == "sensor" and path[-2] == "state"), path
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Unsupported preset: away"),
+        ("de", "Nicht unterstützte Voreinstellung: away"),
+        ("fr", "Préréglage non pris en charge : away"),
+        ("it", "Unsupported preset: away"),
+    ],
+)
+async def test_control_error_translations_and_fallback(hass, language, expected):
+    translations = await async_get_translations(hass, language, "exceptions", [DOMAIN])
+    template = translations[f"component.{DOMAIN}.exceptions.unsupported_preset.message"]
+    assert template.format(preset="away") == expected
 
 
 def test_german_labels_match_for_shared_sensors_and_controls():

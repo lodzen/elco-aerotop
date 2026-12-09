@@ -6,6 +6,14 @@
     "holiday_protection": "Heizferien (Frostschutz)",
     "holiday_description": "Ferienzeitraum des ELCO-BSB-Heizkreises"
   },
+  "exceptions": {
+    "target_required": { "message": "Eine Solltemperatur ist erforderlich" },
+    "season_unavailable": { "message": "Remocon hat die aktuelle Betriebsjahreszeit nicht gemeldet" },
+    "select_direct_mode": { "message": "Wähle Komfort oder Reduziert, bevor du den Thermostat änderst" },
+    "off_season_target": { "message": "Eine Änderung außerhalb der Saison kann den aktiven Galevo-Sollwert ändern" },
+    "unsupported_hvac_mode": { "message": "Nicht unterstützter HLK-Modus: {mode}" },
+    "unsupported_preset": { "message": "Nicht unterstützte Voreinstellung: {preset}" }
+  },
   "config": {
     "step": {
       "user": {

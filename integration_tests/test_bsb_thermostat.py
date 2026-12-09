@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.components.climate import ClimateEntityFeature, HVACMode
 from homeassistant.const import UnitOfTemperature
 from homeassistant.exceptions import HomeAssistantError
 
@@ -43,9 +43,35 @@ async def test_saved_mode_dial_uses_controller_value(mode, desired):
     editable = bool(entity.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE)
     assert editable == (mode in (2, 3))
     if not editable:
-        with pytest.raises(HomeAssistantError, match="Comfort or Reduced"):
+        with pytest.raises(HomeAssistantError) as error:
             await entity.async_set_temperature(temperature=20)
+        assert error.value.translation_domain == "elco_aerotop"
+        assert error.value.translation_key == "select_direct_mode"
         entity.coordinator.async_set_zone_temperature.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "key", "placeholders"),
+    [
+        ("async_set_temperature", (), "target_required", None),
+        (
+            "async_set_hvac_mode",
+            (HVACMode.FAN_ONLY,),
+            "unsupported_hvac_mode",
+            {"mode": "fan_only"},
+        ),
+        ("async_set_preset_mode", ("away",), "unsupported_preset", {"preset": "away"}),
+    ],
+)
+async def test_invalid_thermostat_action_error(method, args, key, placeholders):
+    entity = thermostat(3, 21)
+    with pytest.raises(HomeAssistantError) as error:
+        await getattr(entity, method)(*args)
+    assert error.value.translation_domain == "elco_aerotop"
+    assert error.value.translation_key == key
+    assert error.value.translation_placeholders == placeholders
+    entity.coordinator.async_set_zone_mode.assert_not_called()
+    entity.coordinator.async_set_zone_temperature.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

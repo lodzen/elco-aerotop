@@ -6,6 +6,14 @@
     "holiday_protection": "Heating holiday (Frost protection)",
     "holiday_description": "ELCO BSB heating-circuit holiday period"
   },
+  "exceptions": {
+    "target_required": { "message": "A target temperature is required" },
+    "season_unavailable": { "message": "Remocon did not report the current plant season" },
+    "select_direct_mode": { "message": "Select Comfort or Reduced before editing the thermostat" },
+    "off_season_target": { "message": "Off-season writes can change the active Galevo target" },
+    "unsupported_hvac_mode": { "message": "Unsupported HVAC mode: {mode}" },
+    "unsupported_preset": { "message": "Unsupported preset: {preset}" }
+  },
   "config": {
     "step": {
       "user": {
