@@ -2,6 +2,10 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.8
+
+- Show six thermostat, hot-water and setpoint error messages in German and French. Other languages fall back to English. Messages for unsupported modes and presets include the requested value.
+
 ## 0.5.7
 
 - Add French translations for setup, options, default entity names, holiday calendar events and the bundled Flow card. The card and its editor follow each viewer’s Home Assistant language, including French regional profiles. English is the fallback.
