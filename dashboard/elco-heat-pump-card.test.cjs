@@ -26,6 +26,19 @@ function fixture() {
   return {hass,sources,read:(cfg={})=>api.operation(hass,sources,cfg,Date.now())};
 }
 
+test("tile subtitles describe the state in each supported language", () => {
+  const {translator} = vm.runInNewContext("({translator})", env);
+  const keys = ["running", "idle", "qOn", "qOff", "qUnknown"];
+  const expected = {
+    en: ["Running", "Idle", "Output on (Q3)", "Output off (Q3)", "Output unknown (Q3)"],
+    de: ["Läuft", "Inaktiv", "Ausgang ein (Q3)", "Ausgang aus (Q3)", "Ausgang unbekannt (Q3)"],
+    fr: ["En marche", "En veille", "Sortie active (Q3)", "Sortie inactive (Q3)", "Sortie inconnue (Q3)"],
+  };
+  for (const [language, labels] of Object.entries(expected)) {
+    assert.deepEqual(keys.map(translator({language})), labels);
+  }
+});
+
 test("card catalogs cover every English key and follow the active HA profile", () => {
   const {CARD_MESSAGES, translator} = vm.runInNewContext("({CARD_MESSAGES, translator})", env);
   for (const messages of Object.values(CARD_MESSAGES)) {

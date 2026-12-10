@@ -15,16 +15,16 @@ const scenarios=[];
 function add(name,inputs,route,house,tank,spin,pump,heat,tankLabel,options={}) {
   scenarios.push({name,inputs,route,house,tank,spin,pump,heat,tankLabel,options});
 }
-const on="Compressor on", idle="Heat pump idle",active="Active",standby="Standby",qOff="Hot-water output off (Q3)",qOn="Hot-water output on (Q3)";
+const on="Compressor on", idle="Idle",active="Active",standby="Standby",qOff="Output off (Q3)",qOn="Output on (Q3)";
 for(const run of [false,true]) for(const h of [false,true]) for(const q of [false,true]){
   const flag=b=>b?"on":"off";
   add("run/heat/Q3 "+[run,h,q],{run:flag(run),controller:run?"Compressor 1 on":"Standby",heat:flag(h),q3:flag(q)},run&&h!==q?(h?"heat":"tank"):"none",h,q,run,run?on:idle,h?active:standby,q?qOn:qOff);
 }
 add("demand only",{run:"off",controller:"Standby",heat:"off",request:"on"},"none",false,false,false,idle,"Demand",qOff);
 add("unknown circuit",{heat:"unavailable",q3:"on"},"none",false,true,true,on,"Unknown",qOn);
-add("unknown Q3",{q3:"unavailable"},"none",true,false,true,on,active,"Hot-water output unknown (Q3)");
+add("unknown Q3",{q3:"unavailable"},"none",true,false,true,on,active,"Output unknown (Q3)");
 add("contradictory running signals",{run:"off"},"none",true,false,false,"Unknown",active,qOff);
-add("unrecognized controller",{controller:"123"},"none",true,false,true,"Heat pump running",active,qOff);
+add("unrecognized controller",{controller:"123"},"none",true,false,true,"Running",active,qOff);
 add("missing run and controller",{run:"unavailable",controller:"unknown"},"none",true,false,false,"Unknown",active,qOff);
 for(const [name,inputs,status] of [["gateway offline",{online:"off"},"Offline"],["stale sample",{freshness:"2000-01-01"},"Stale"],["invalid timestamp",{freshness:"unknown"},"Stale"]]){
   add(name,{...inputs,q3:"on"},"none",false,false,false,status,status,status);
@@ -103,7 +103,7 @@ for(const [palette,darkMode] of [["original",false],["original",true],["light",f
     check(style(".outside").color===header && style(".update-time").color===header &&
       style(".refresh svg").fill===header && style(".fullscreen-button svg").stroke===header,"header controls");
     for (const [field,active,waiting] of [
-      ["pump",s.pump===on||s.pump==="Heat pump running",false],
+      ["pump",s.pump===on||s.pump==="Running",false],
       ["heat",s.house,s.heat==="Demand"],["tank",s.tank,false]
     ]) check(style('[data-field='+field+']').color===(active?activeInk:waiting?supplyInk:muted),field+" status color");
     const inactiveInk=light?"rgb(158, 158, 158)":card.dataset.palette==="dark"?"rgb(170, 170, 170)":"rgb(144, 161, 168)";
