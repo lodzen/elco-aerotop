@@ -162,6 +162,13 @@
       "controller_error_count": { "name": "Anzahl der Reglerstörungen" },
       "cooling_2_flow_setpoint": { "name": "Kühlkreis 2 – Vorlaufsollwert" },
       "cooling_2_flow_temperature": { "name": "Kühlkreis 2 – Vorlauftemperatur" },
+      "dhw_scheduled_period": {
+        "name": "Warmwasser-Programmperiode",
+        "state": {
+          "comfort": "Komfort",
+          "reduced": "Reduziert"
+        }
+      },
       "dhw_current_temperature": { "name": "Warmwassertemperatur" },
       "dhw_operation": { "name": "Warmwasserbetrieb" },
       "dhw_target_temperature": { "name": "Warmwasser-Solltemperatur" },

@@ -162,6 +162,13 @@
       "controller_error_count": { "name": "Nombre de défauts du régulateur" },
       "cooling_2_flow_setpoint": { "name": "Consigne de départ du circuit de rafraîchissement 2" },
       "cooling_2_flow_temperature": { "name": "Température de départ du circuit de rafraîchissement 2" },
+      "dhw_scheduled_period": {
+        "name": "Période programmée de l’eau chaude sanitaire",
+        "state": {
+          "comfort": "Confort",
+          "reduced": "Réduit"
+        }
+      },
       "dhw_current_temperature": { "name": "Température de l’eau chaude sanitaire" },
       "dhw_operation": { "name": "Régime de l’eau chaude sanitaire" },
       "dhw_target_temperature": { "name": "Consigne de température de l’eau chaude sanitaire" },

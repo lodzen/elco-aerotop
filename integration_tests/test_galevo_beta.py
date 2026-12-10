@@ -15,6 +15,7 @@ from homeassistant.components.water_heater import WaterHeaterEntityFeature
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_fire_time_changed
 from test_lifecycle import DOMAIN, GATEWAY_ID, existing_entry, fake_gateway, make_entry
 
 from custom_components.elco_aerotop import config_flow
@@ -331,6 +332,173 @@ async def test_scheduled_comfort_checks_fresh_mode_availability_and_bounds(hass,
     await coordinator.async_refresh()
     assert hass.states.get(number).state == "unavailable"
     api.async_set_galevo_dhw_timeprog_temperatures.assert_not_awaited()
+
+
+# Weekly hot-water program matching the structure observed on a live plant:
+# weekday comfort 05:45-19:00, weekend comfort 07:00-19:00, reduced otherwise.
+_DHW_TIME_PROGRAM = {
+    "Dhw": {
+        "plans": [
+            {
+                "days": [1, 2, 3, 4, 5],
+                "slices": [
+                    {"from": 0, "temp": 0},
+                    {"from": 345, "temp": 1},
+                    {"from": 1140, "temp": 0},
+                ],
+            },
+            {
+                "days": [6, 0],
+                "slices": [
+                    {"from": 0, "temp": 0},
+                    {"from": 420, "temp": 1},
+                    {"from": 1140, "temp": 0},
+                ],
+            },
+        ],
+        "allowedTemp": [0, 1],
+        "defaultTemp": 0,
+    }
+}
+
+
+async def _setup_dhw_schedule_sensor(hass, galevo_fixture):
+    api, entry, items = galevo_fixture
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda program: (
+        _DHW_TIME_PROGRAM if program == "Dhw" else {}
+    )
+    items.update(_scheduled_dhw_items())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{GATEWAY_ID}_dhw_scheduled_period"
+    )
+    assert entity_id is not None
+    return entity_id
+
+
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+async def test_dhw_scheduled_period_follows_time_program(hass, galevo_fixture, freezer):
+    api, entry, items = galevo_fixture
+    entity_id = await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+    coordinator = entry.runtime_data
+
+    async def refresh():
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    # Setup happens mid-window: Monday 12:00 Berlin is inside the weekday
+    # comfort window, so the entity already reads comfort when added.
+    assert hass.states.get(entity_id).state == "comfort"
+    assert hass.states.get(entity_id).attributes["options"] == ["comfort", "reduced"]
+
+    # Monday 19:30 Berlin is past the weekday comfort window end at 19:00.
+    freezer.move_to("2026-12-07T18:30:00Z")
+    await refresh()
+    assert hass.states.get(entity_id).state == "reduced"
+
+    # Sunday 06:30 Berlin is still reduced: the weekend comfort window starts
+    # at 07:00 even though the weekday window would already be active.
+    freezer.move_to("2026-12-13T05:30:00Z")
+    await refresh()
+    assert hass.states.get(entity_id).state == "reduced"
+
+    # Sunday 07:30 Berlin is inside the weekend comfort window.
+    freezer.move_to("2026-12-13T06:30:00Z")
+    await refresh()
+    assert hass.states.get(entity_id).state == "comfort"
+
+    # A manual boost during a reduced window does not change the scheduled
+    # period; the boost shows on the existing boost entity instead.
+    freezer.move_to("2026-12-13T05:30:00Z")
+    items["IsDhwBoost:0"] = {"value": True}
+    await refresh()
+    assert hass.states.get(entity_id).state == "reduced"
+    del items["IsDhwBoost:0"]
+
+    # Always active has no schedule: the mode carries its own writable target.
+    items["DhwMode:0"]["value"] = 2
+    await refresh()
+    assert hass.states.get(entity_id).state == "unavailable"
+
+    # Disabled hot water has no scheduled period either.
+    items["DhwMode:0"]["value"] = 0
+    await refresh()
+    assert hass.states.get(entity_id).state == "unavailable"
+
+    # Invalid mode items are not usable readings.
+    items["DhwMode:0"] = {"value": 1, "invalid": True}
+    await refresh()
+    assert hass.states.get(entity_id).state == "unavailable"
+
+
+@pytest.mark.freeze_time("2026-12-07T04:00:00Z", real_asyncio=True)
+async def test_dhw_scheduled_period_flips_at_window_boundary_without_polling(
+    hass, galevo_fixture, freezer
+):
+    api, entry, items = galevo_fixture
+    entity_id = await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+
+    # Monday 05:00 Berlin: reduced, and setup mid-window reads it immediately.
+    assert hass.states.get(entity_id).state == "reduced"
+    api.async_get_galevo_time_prog.reset_mock()
+    api.async_get_galevo_data.reset_mock()
+
+    # Crossing the 05:45 comfort start flips the entity locally at the
+    # boundary itself, between two normal polls and with no gateway request.
+    freezer.move_to("2026-12-07T04:46:00Z")  # 05:46 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "comfort"
+    assert not api.async_get_galevo_time_prog.called
+    assert not api.async_get_galevo_data.called
+
+    # The next boundary is armed again: 19:00 Berlin flips back to reduced.
+    freezer.move_to("2026-12-07T18:01:00Z")  # 19:01 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "reduced"
+
+
+@pytest.mark.freeze_time("2026-12-07T04:30:00Z", real_asyncio=True)
+async def test_dhw_scheduled_period_recalculates_transition_on_program_update(
+    hass, galevo_fixture, freezer
+):
+    api, entry, items = galevo_fixture
+    entity_id = await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+    coordinator = entry.runtime_data
+    assert hass.states.get(entity_id).state == "reduced"
+
+    # A revised program moves the weekday comfort start from 05:45 to 06:45.
+    revised = json.loads(json.dumps(_DHW_TIME_PROGRAM))
+    revised["Dhw"]["plans"][0]["slices"][1]["from"] = 405
+    api.async_get_galevo_time_prog.side_effect = lambda program: revised if program == "Dhw" else {}
+    await coordinator.async_refresh_deferred_discovery()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    # 06:00 Berlin is comfort under the original program but reduced under
+    # the revised one, so the re-armed transition reflects the revision.
+    freezer.move_to("2026-12-07T05:00:00Z")  # 06:00 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "reduced"
+
+    # The revised 06:45 start flips the entity to comfort.
+    freezer.move_to("2026-12-07T05:46:00Z")  # 06:46 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "comfort"
+
+
+async def test_dhw_scheduled_period_requires_dhw_items(hass, galevo_fixture):
+    _, entry, _ = galevo_fixture
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{GATEWAY_ID}_dhw_scheduled_period"
+    )
+    assert entity_id is None
 
 
 @pytest.mark.parametrize("missing", ["target", "options"])

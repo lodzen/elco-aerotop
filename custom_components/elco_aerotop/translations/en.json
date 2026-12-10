@@ -162,6 +162,13 @@
       "controller_error_count": { "name": "Controller error count" },
       "cooling_2_flow_setpoint": { "name": "Cooling circuit 2 flow setpoint" },
       "cooling_2_flow_temperature": { "name": "Cooling circuit 2 flow temperature" },
+      "dhw_scheduled_period": {
+        "name": "Domestic hot water scheduled period",
+        "state": {
+          "comfort": "Comfort",
+          "reduced": "Reduced"
+        }
+      },
       "dhw_current_temperature": { "name": "Domestic hot water temperature" },
       "dhw_operation": { "name": "Domestic hot water operation" },
       "dhw_target_temperature": { "name": "Domestic hot water target temperature" },
