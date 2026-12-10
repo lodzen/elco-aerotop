@@ -177,6 +177,18 @@ BSB_DISCOVERY_ADDRESSES: Final = (
     "2950338",
 )
 BSB_DISCOVERY_GROUPS: Final = {
+    # Read the Flow card's generator and maintenance data first on startup.
+    "heat_pump": (
+        BSB_ENTITY_ADDRESSES["heat_pump_flow_temperature"],
+        BSB_ENTITY_ADDRESSES["heat_pump_return_temperature"],
+        BSB_ENTITY_ADDRESSES["heat_pump_flow_setpoint"],
+        BSB_ENTITY_ADDRESSES["heat_pump_gas_temperature"],
+        BSB_ENTITY_ADDRESSES["source_outlet_temperature"],
+        BSB_ENTITY_ADDRESSES["hot_gas_temperature"],
+        "5838456",
+        "5838457",
+    ),
+    "maintenance_message": (BSB_ENTITY_ADDRESSES["7000_maintenance_message"],),
     # Preserve the address grouping verified by v0.2.6 diagnostics. Address
     # 2950542 is read separately even though it is now correctly mapped to line 710.
     "heating_circuit": (
@@ -190,19 +202,6 @@ BSB_DISCOVERY_GROUPS: Final = {
     "plant_pressure": (BSB_ENTITY_ADDRESSES["heating_circuit_pressure"],),
     "plant_auxiliary_2950542": (BSB_ENTITY_ADDRESSES["710"],),
     "plant_auxiliary_328993": ("328993",),
-    # Keep the multi-field maintenance read isolated so a controller timeout
-    # cannot suppress otherwise healthy BSB datapoints.
-    "maintenance_message": (BSB_ENTITY_ADDRESSES["7000_maintenance_message"],),
-    "heat_pump": (
-        BSB_ENTITY_ADDRESSES["heat_pump_flow_temperature"],
-        BSB_ENTITY_ADDRESSES["heat_pump_return_temperature"],
-        BSB_ENTITY_ADDRESSES["heat_pump_flow_setpoint"],
-        BSB_ENTITY_ADDRESSES["heat_pump_gas_temperature"],
-        BSB_ENTITY_ADDRESSES["source_outlet_temperature"],
-        BSB_ENTITY_ADDRESSES["hot_gas_temperature"],
-        "5838456",
-        "5838457",
-    ),
     # Some controllers may not expose line 8430. Keep it out of the existing batch.
     "source_outlet_minimum": (BSB_ENTITY_ADDRESSES["source_outlet_temperature_minimum"],),
     "cooling_2": (

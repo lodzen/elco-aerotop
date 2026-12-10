@@ -615,7 +615,7 @@ function resolveSources(rows, config, zone) {
     const domain = row.entity_id.split(".")[0];
     const split = row.unique_id.indexOf("_");
     const key = row.unique_id.slice(split+1);
-    indexed.set(domain+":"+key,row.entity_id);
+    indexed.set(domain+":"+key,row);
   }
   for (const [role, candidates] of Object.entries(SOURCES)) {
     const override = role==="refresh" ? undefined : config.entities?.[role];
@@ -629,15 +629,27 @@ function resolveSources(rows, config, zone) {
       const [domain,key,attr] = candidate.replace("{z}",zone).split(":");
       // The unnumbered circuit flow/target is the primary circuit.
       if (zone !== 1 && (role === "circuit" || role === "hkTarget") && !key.startsWith("zone_")) continue;
-      const id = indexed.get(domain+":"+key);
-      if (id) { result[role] = {id,attr}; break; }
+      const row = indexed.get(domain+":"+key);
+      if (!row) continue;
+      result[role] = {id:row.entity_id,attr};
+      if (key==="heating_circuit_flow_temperature" || key==="heating_circuit_flow_setpoint_temperature") {
+        result[role].checkLegacyPlaceholder = !row.capabilities?.elco_circuit_item_confirmed;
+      }
+      break;
     }
   }
   for (const [role,key] of [["thermostat","climate:zone_"+zone+"_thermostat"],["waterHeater","water_heater:domestic_hot_water"]]) {
-    const id=indexed.get(key);
-    if(id) result[role]={id};
+    const row=indexed.get(key);
+    if(row) result[role]={id:row.entity_id};
   }
   return result;
+}
+function hasReadingSource(hass, binding) {
+  if (!binding?.checkLegacyPlaceholder) return Boolean(binding);
+  // An old registry entry may have no live entity. HA can also restore it
+  // as unavailable, carrying the capabilities saved at its last registration.
+  const state=hass.states[binding.id];
+  return Boolean(state && (!state.attributes.restored || state.attributes.elco_circuit_item_confirmed));
 }
 const unavailable = new Set(["unknown","unavailable","none",""]);
 function sample(hass, binding) {
@@ -1025,7 +1037,7 @@ class ElcoHeatPumpCard extends DeviceView {
     // that are mapped but momentarily unavailable keep their row and show N/A.
     for(const el of this.visibility){
       const optionHidden=el.dataset.option?!visible[el.dataset.option]:false;
-      const sourceHidden=Boolean(el.dataset.source&&!src[el.dataset.source]);
+      const sourceHidden=Boolean(el.dataset.source&&!hasReadingSource(hass,src[el.dataset.source]));
       el.hidden=optionHidden;
       el.classList.toggle("sourceless",sourceHidden);
     }
@@ -1180,6 +1192,7 @@ class ElcoHeatPumpEditor extends DeviceView {
     // Refresh helper text when source readings or mappings change; keep the selectors mounted.
     const descriptions={};
     for(const [role,binding] of Object.entries(this._sources)){
+      if(!hasReadingSource(hass,binding))continue;
       const entity=hass.states[binding.id],value=sample(hass,binding);
       let state=t("na");
       if(value)state=binding.attr?String(value.value):hass.formatEntityState?.(entity)??String(value.value);

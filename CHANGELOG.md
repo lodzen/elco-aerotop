@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.9
+
+- Show BSB heat-pump temperatures and maintenance as soon as their gateway requests finish. Slower background diagnostics can continue while the readings are visible.
+- The Flow card leaves space for readings the gateway does not expose. Confirmed readings show **N/A** during a temporary outage and return automatically when the sensor recovers.
+- BSB gateways discover measured heating-circuit supply and its target independently. Existing entity IDs and manual card selections are preserved on upgrade. Clearing a temperature source in the editor restores automatic matching.
+- See the [Flow card guide](https://github.com/thomasgregg/elco-aerotop/blob/v0.5.9/docs/flow-card.md#when-a-reading-appears) for examples and the effect of **Show target temperatures**.
+
 ## 0.5.8
 
 - Show six thermostat, hot-water and setpoint error messages in German and French. Other languages fall back to English. Messages for unsupported modes and presets include the requested value.

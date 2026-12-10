@@ -23,7 +23,22 @@ In the screenshot, the compressor is on and the heating circuit is active. The o
 
 The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. Supply is the temperature of the water circulating through that zone. The tank reading and its comfort target refer to domestic hot water.
 
-The card hides unassigned readings and keeps their space so other values stay in place. For example, a gateway without a return sensor shows neither Return nor ΔT. The supply target is hidden only if it also has no assigned source. When an assigned sensor temporarily has no reading, its row shows **N/A** until it recovers. Clearing an entity override restores the automatic match.
+### When a reading appears
+
+A reading with no source leaves a blank space so the other values stay in place. For example, a gateway without a return sensor cannot show Return or calculate ΔT. **Heating circuit → Supply** is the measured water temperature. **Supply target** is the water temperature requested for that circuit.
+
+| BSB gateway reports | Heating circuit on the card |
+|---|---|
+| Both supply and target | Both temperatures appear. |
+| Supply only | Supply appears. The target row stays blank. |
+| Target only | Supply stays blank. The target appears when **Show target temperatures** is on. |
+| A confirmed sensor temporarily loses its value | Its row shows **N/A** until a value returns, including after a Home Assistant restart. |
+
+The editor’s **Show target temperatures** switch controls all target rows. Under **Temperature sources**, selecting a sensor assigns it explicitly. Its row shows **N/A** if that sensor has no usable value. Clearing the selection restores automatic matching.
+
+On the **Heat pump** panel, Supply and Return are generator measurements. ΔT is their difference and needs both readings. After startup, the **Updated** time can appear before these measurements arrive. BSB gateways publish the heat-pump and maintenance readings as each request finishes. A controller can mark its heat-pump target out of service while idle. In that case the target shows **N/A** even when Supply and Return have temperatures.
+
+On upgrade, an old BSB placeholder can still appear in Home Assistant’s entity registry. The card leaves it blank in automatic mode until the gateway confirms support for that reading. Discovery uses the gateway response on normal polls and has no time limit for **N/A**.
 
 ### Colors and operating states
 

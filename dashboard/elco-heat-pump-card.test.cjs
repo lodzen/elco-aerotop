@@ -154,7 +154,7 @@ test("readings without a matching entity turn invisible while mapped ones stay v
     const id=domain+"."+key;
     return [id,{entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"}];
   }));
-  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  const hass={entities:registry,states:{"sensor.heating_circuit_flow_temperature":state("unavailable")},connection:{connected:true},callWS:async()=>registry};
   card.fields={};
   card.visibility=[
     mockVisibilityElement({source:"supply"}),mockVisibilityElement({source:"returnTemp"}),mockVisibilityElement({source:"wpTarget",option:"targets"}),
@@ -174,6 +174,41 @@ test("readings without a matching entity turn invisible while mapped ones stay v
   // The temperature difference hides when either side is unassigned.
   assert.equal(byKey.spread.hidden,true);
 });
+test("legacy circuit placeholders, confirmed outages and editor overrides",async()=>{
+  const card=makeCard();
+  const target="sensor.original_target";
+  const row={entity_id:target,unique_id:"example_heating_circuit_flow_setpoint_temperature",
+    platform:"elco_aerotop",device_id:"example"};
+  const registry={[target]:row};
+  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  const targetRow=mockVisibilityElement({source:"hkTarget",option:"targets"});
+  card.visibility=[targetRow];
+  card.setConfig({device_id:"example"});card.hass=hass;
+  await card._record.promise;
+  const blank=()=>targetRow.classList.contains("sourceless");
+  assert.equal(blank(),true);
+  hass.states[target]=state("unavailable",{restored:true});card.hass=hass;
+  assert.equal(blank(),true);
+  const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
+  Object.assign(editor,{form:{},_config:card._config,_sourceDevice:"example",_zone:1,_zones:[1],
+    _sources:card._sources,_hass:hass});
+  editor.draw("");
+  assert.equal(editor.form.computeHelper({name:"hkTarget"}),"No automatic match");
+  card.setConfig({device_id:"example",entities:{hkTarget:target}});
+  assert.equal(blank(),false);
+  editor._sources=card._sources;editor.draw("");
+  assert.match(editor.form.computeHelper({name:"hkTarget"}),/original_target · N\/A/);
+  card.setConfig({device_id:"example",entities:{hkTarget:target},show_targets:false});
+  assert.equal(targetRow.hidden,true);
+  card.setConfig({device_id:"example"});
+  assert.equal(blank(),true);
+  for(const sample of [state("41"),state("unknown"),state("unavailable"),
+    state("unavailable",{restored:true,elco_circuit_item_confirmed:true})]){
+    hass.states[target]=sample;card.hass=hass;
+    assert.equal(blank(),false);
+  }
+});
+
 test("device selection and scoped batched discovery are shared by card and editor",async()=>{
   let count=0;const device="test-device";
   const entry={entity_id:"sensor.example",platform:"elco_aerotop",device_id:device,unique_id:"example_outside_temperature"};

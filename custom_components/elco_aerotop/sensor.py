@@ -17,6 +17,7 @@ from homeassistant.const import (
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
@@ -25,6 +26,7 @@ from .const import (
     BSB_ENERGY_HISTORY_ADDRESSES,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
+    DOMAIN,
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
 )
@@ -141,6 +143,38 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
         return super().available and (
             self._available_fn(self.coordinator.data) if self._available_fn else True
         )
+
+
+class ElcoBsbCircuitTemperature(ElcoSensor):
+    """Remember a gateway-confirmed circuit reading across polls and restarts."""
+
+    def __init__(self, coordinator: ElcoDataUpdateCoordinator, key: str, item_id: str) -> None:
+        self.item_id = item_id
+        super().__init__(coordinator, key, self._temperature, temperature=True)
+
+    def _temperature(self, data: ElcoData) -> float | None:
+        if not _has_system_item(data, self.item_id):
+            return None
+        value = _as_number(data.discovery.system_value(self.item_id))
+        return value if value is not None and isfinite(value) else None
+
+    @property
+    def capability_attributes(self) -> dict[str, Any]:
+        # HA persists these attributes in the registry, including for disabled entities.
+        return {**(super().capability_attributes or {}), "elco_circuit_item_confirmed": True}
+
+    def is_supported(self) -> bool:
+        data = self.coordinator.data
+        if self._temperature(data) is not None:
+            return True
+        item = data.discovery.system_item(self.item_id) or {}
+        flags = (item.get("available"), item.get("isAvailable"))
+        if any(flag is True for flag in flags) and all(flag is not False for flag in flags):
+            return True
+        registry = er.async_get(self.coordinator.hass)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, self._attr_unique_id)
+        entry = registry.async_get(entity_id) if entity_id else None
+        return bool(entry and (entry.capabilities or {}).get("elco_circuit_item_confirmed"))
 
 
 class ElcoControllerStatusSensor(ElcoAerotopEntity, SensorEntity):
@@ -651,6 +685,11 @@ def _create_entities(
     )
     em20 = not bsb_family and features.get("hasEm20") is True
     for item_id, key, is_pressure in system_sensor_specs:
+        if bsb_family and item_id in {"ChFlowTemp", "ChFlowSetpointTemp"}:
+            circuit_sensor = ElcoBsbCircuitTemperature(coordinator, key, item_id)
+            if circuit_sensor.is_supported():
+                entities.append(circuit_sensor)
+            continue
         if em20 and item_id == "ChFlowTemp":
             if _galevo_em20_flow_temperature(data) is not None:
                 entities.append(
@@ -663,9 +702,7 @@ def _create_entities(
                     )
                 )
             continue
-        if _has_system_item(data, item_id) or (
-            bsb_family and item_id in {"ChFlowTemp", "ChFlowSetpointTemp"}
-        ):
+        if _has_system_item(data, item_id):
             entities.append(
                 ElcoSensor(
                     coordinator,

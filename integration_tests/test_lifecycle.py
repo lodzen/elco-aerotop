@@ -14,6 +14,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components import elco_aerotop
 from custom_components.elco_aerotop.api import ElcoApiClient, ElcoConnectionError, ElcoResponseError
+from custom_components.elco_aerotop.const import BSB_DISCOVERY_GROUPS
 from custom_components.elco_aerotop.diagnostics import async_get_config_entry_diagnostics
 from custom_components.elco_aerotop.models import ElcoData, PlantState, ZoneState
 
@@ -345,8 +346,12 @@ async def test_bsb_selects_expose_additional_controller_modes(hass, monkeypatch)
     assert api.async_set_dhw.await_args.kwargs["mode"] == 9
 
 
-async def test_existing_bsb_flow_setpoint_when_first_poll_omits_item(hass, monkeypatch):
+async def test_legacy_bsb_flow_setpoint_waits_for_confirmation(hass, monkeypatch):
     api, _ = fake_gateway(monkeypatch)
+    api.async_get_system_items.return_value = {
+        **FIXTURE["system_items"],
+        "ChFlowSetpointTemp:0": {"available": False, "value": 99},
+    }
     entry, _, _ = existing_entry(hass)
     registry = er.async_get(hass)
     flow = registry.async_get_or_create(
@@ -358,6 +363,9 @@ async def test_existing_bsb_flow_setpoint_when_first_poll_omits_item(hass, monke
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
+    assert registry.async_get(flow.entity_id).id == flow.id
+    before = hass.states.get(flow.entity_id)
+    assert before is None or before.attributes.get("restored") is True
     api.async_get_system_items.return_value = {
         **FIXTURE["system_items"],
         "ChFlowSetpointTemp:0": {"value": 41},
@@ -366,6 +374,112 @@ async def test_existing_bsb_flow_setpoint_when_first_poll_omits_item(hass, monke
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.runtime_data.data.discovery.system_value("ChFlowSetpointTemp") == 41
     assert float(hass.states.get(flow.entity_id).state) == 41
+
+
+@pytest.mark.parametrize(
+    ("measured", "target"),
+    [(None, None), (35.0, None), (None, 42.0), (35.0, 42.0)],
+)
+async def test_bsb_circuit_temperatures_discovered_independently(
+    hass, monkeypatch, measured, target
+):
+    api, _ = fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    readings = [
+        ("ChFlowTemp", "heating_circuit_flow_temperature", measured),
+        ("ChFlowSetpointTemp", "heating_circuit_flow_setpoint_temperature", target),
+    ]
+    api.async_get_system_items.return_value = {
+        f"{item_id}:0": {"value": value} for item_id, _, value in readings if value is not None
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    registry = er.async_get(hass)
+    for _, key, value in readings:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{GATEWAY_ID}_{key}")
+        if value is None:
+            assert entity_id is None
+        else:
+            assert float(hass.states.get(entity_id).state) == value
+            assert registry.async_get(entity_id).capabilities["elco_circuit_item_confirmed"]
+
+
+async def test_bsb_confirmed_target_survives_bad_data_and_reload(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    items = {"ChFlowSetpointTemp:0": {"available": True, "value": None}}
+    api.async_get_system_items.return_value = items
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{GATEWAY_ID}_heating_circuit_flow_setpoint_temperature"
+    )
+    assert hass.states.get(entity_id).state == "unknown"
+    for item in ({"value": 0}, {"invalid": True, "value": 41}, {"value": "NaN"}):
+        items["ChFlowSetpointTemp:0"] = item
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        if item["value"] == 0:
+            assert float(hass.states.get(entity_id).state) == 0
+        else:
+            assert hass.states.get(entity_id).state == "unknown"
+    items.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(entity_id)
+    assert state.state == "unknown"
+    assert state.attributes.get("restored") is not True
+    items["ChFlowSetpointTemp:0"] = {"value": 39}
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert float(hass.states.get(entity_id).state) == 39
+
+
+async def test_bsb_flow_readings_arrive_before_other_diagnostics(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    pending = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def read_points(addresses):
+        if addresses == BSB_DISCOVERY_GROUPS["heat_pump"]:
+            return {
+                "5834029": {"valueAsNumber": 40},
+                "5834039": {"valueAsNumber": 35},
+                "5834599": {"valueAsNumber": 0, "osv": True},
+            }
+        if addresses == BSB_DISCOVERY_GROUPS["maintenance_message"]:
+            return {"327836": {"valueAsNumber": 0}}
+        if addresses == BSB_DISCOVERY_GROUPS["heating_circuit"]:
+            pending.set()
+            await resume.wait()
+        return {}
+
+    api.async_get_bsb_points.side_effect = read_points
+    try:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        async with asyncio.timeout(5):
+            await pending.wait()
+        await hass.async_block_till_done()
+        registry = er.async_get(hass)
+        for key, expected in (
+            ("heat_pump_flow_temperature", 40),
+            ("heat_pump_return_temperature", 35),
+            ("heat_pump_flow_setpoint", None),
+        ):
+            entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{GATEWAY_ID}_{key}")
+            state = hass.states.get(entity_id)
+            if expected is None:
+                assert state.state == "unavailable"
+            else:
+                assert float(state.state) == expected
+        discovery = entry.runtime_data.data.discovery
+        assert discovery.probe_status["bsb_points:maintenance_message"] == "available"
+        assert discovery.bsb_points["327836"]["valueAsNumber"] == 0
+    finally:
+        resume.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_pending_bsb_diagnostics(hass, monkeypatch):

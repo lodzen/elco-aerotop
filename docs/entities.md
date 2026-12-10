@@ -241,6 +241,13 @@ These appear under Sensors and are enabled by default.
 Temperature and pressure entities use measurement state classes. A BSB communication or
 out-of-service flag makes only the affected entity unavailable.
 
+On BSB gateways, measured circuit supply (`ChFlowTemp`) and its target
+(`ChFlowSetpointTemp`) are discovered independently. A valid temperature or an explicit
+availability flag confirms support. Home Assistant remembers confirmed readings across
+restarts. On upgrade, a registry entry created by an older release keeps its entity ID
+and customizations. Automatic card matching uses it again once the gateway confirms
+the reading. An explicitly selected source stays assigned during a data outage.
+
 ## BSB live generator readings
 
 The following read-only measurement sensors are created individually when the heat pump

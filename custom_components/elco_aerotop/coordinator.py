@@ -433,6 +433,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     supported_bsb_groups -= 1
                     continue
                 source_outlet_minimum = group_name == "source_outlet_minimum"
+                flow_card_group = group_name in {"heat_pump", "maintenance_message"}
                 if (group_name == "cooling_2" and not has_cooling) or (
                     source_outlet_minimum and not self._features.get("hpSys", False)
                 ):
@@ -444,11 +445,25 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
                     status,
                     timeout_seconds=_BSB_PROBE_TIMEOUT,
-                    abort_on_timeout=not source_outlet_minimum,
+                    abort_on_timeout=not (source_outlet_minimum or flow_card_group),
                 )
                 if isinstance(group, dict):
                     bsb_points.update(group)
                     available_bsb_groups += 1
+                if flow_card_group:
+                    # Publish this group's response even if a later read stalls.
+                    # Drop missing points in this group; preserve all other readings.
+                    latest = self._slow_discovery
+                    points = {k: v for k, v in latest.bsb_points.items() if k not in addresses}
+                    points.update(group or {})
+                    probe = f"bsb_points:{group_name}"
+                    self._publish_deferred_discovery(
+                        replace(
+                            latest,
+                            bsb_points=points,
+                            probe_status={**latest.probe_status, probe: status[probe]},
+                        )
+                    )
 
             # Remocon forwards several of these reads to the controller bus. Keep
             # every BSB and schedule request serialized to avoid gateway contention.
