@@ -86,6 +86,7 @@ dialog.expanded-view header button{font:inherit;font-size:24px;color:inherit;bac
 .state,.secondary,.label,.card-readings > span{font-size:var(--detail);line-height:1.32;font-variant-numeric:tabular-nums}.state{display:block;margin-top:.35em}
 .state.active{color:var(--elco-ui-active,#95dfcf)}.state.waiting{color:var(--elco-ui-supply,#f8b47e)}.reading{font-size:var(--reading);line-height:1.12;font-weight:650;letter-spacing:-.025em;color:var(--elco-ui-reading-ink,#f2f7f8)}
 .pumphead{top:8%;left:3%}.pumpnumbers{left:18.7%;width:14%;top:30%}.pumpnumbers .space{margin-top:1.2cqw}
+.copy .sourceless,.card-readings .sourceless{visibility:hidden}
 .pumpdelta,.maintenance-row{top:77%;bottom:10.8%;left:3%;width:29%;display:flex;align-items:center;justify-content:space-between;}
 .pumpdelta:has(+.maintenance-row:not([hidden])){top:69%;bottom:18.8%}
 .pumpdelta::before,.maintenance-row::before{content:"";position:absolute;inset-inline:var(--ink-inset,0px) 0;top:.72cqw;border-block-start:1px solid var(--elco-ui-line,#50636a)}
@@ -129,7 +130,7 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 </style><div class="stage" id="stage" data-view="full"><ha-card class="card"><div class="card-readings" id="top-bar" data-option="header">
 <span class="update-controls"><span class="update-time" data-option="updated"><span data-i="updated"></span> <ha-relative-time format="short"></ha-relative-time><span class="missing-time" data-i="na"></span></span>
 <button type="button" class="refresh" data-option="refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button></span>
-<span class="outside" data-option="showOutdoor"><span data-i="outside"></span> <span data-field="outside"></span></span><button type="button" class="fullscreen-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button></div>
+<span class="outside" data-option="showOutdoor" data-source="outside"><span data-i="outside"></span> <span data-field="outside"></span></span><button type="button" class="fullscreen-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button></div>
 <div class="board" id="board">
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
 <path id="blade" transform="scale(1.0024963)" d="M-5 -9C-24 -16 -26 -37 -7 -43Q6 -47 7 -39C2 -29 0 -18 3 -12Z"></path>
@@ -167,11 +168,11 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 <g class="arrow back direction" transform="translate(346 482)"><path d="m4 -5-6 5 6 5"></path></g>
 </svg>
 <section class="copy pumphead"><h3 data-i="hp"></h3><span class="state" data-field="pump"></span></section>
-<section class="copy pumpnumbers"><div class="label hot" data-i="flow"></div><div class="reading" data-field="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget"></span><div class="label cool space" data-i="ret"></div><div class="reading" data-field="returnTemp"></div></section>
+<section class="copy pumpnumbers"><div class="label hot" data-i="flow" data-source="supply"></div><div class="reading" data-field="supply" data-source="supply"></div><span class="secondary" data-option="targets" data-field="wpTarget" data-source="wpTarget"></span><div class="label cool space" data-i="ret" data-source="returnTemp"></div><div class="reading" data-field="returnTemp" data-source="returnTemp"></div></section>
 <div class="copy pumpdelta" data-option="spread"><span class="label" data-i="delta"></span><span class="label" data-field="delta"></span></div>
 <button type="button" class="copy maintenance-row" data-option="maintenance" aria-haspopup="dialog" hidden><span class="label" data-i="maintenance"></span><span class="label summary" data-field="maintenanceSummary"></span></button>
-<section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget"></span></section>
-<section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget"></span></section>
+<section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock" data-source="circuit"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget" data-source="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget" data-source="roomTarget"></span></section>
+<section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock" data-source="water"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget" data-source="waterTarget"></span></section>
 </div></ha-card>
 <ha-dialog class="maintenance-details"></ha-dialog>
 <dialog class="maintenance-details" aria-labelledby="maintenance-title"><header><strong id="maintenance-title" data-i="maintenance"></strong><form method="dialog"><button type="submit" data-i="close"></button></form></header>
@@ -862,7 +863,7 @@ class ElcoHeatPumpCard extends DeviceView {
     this.refreshButton.addEventListener("click",()=>this.refresh());
     this.fields=Object.fromEntries([...root.querySelectorAll("[data-field]")].map(el=>[el.dataset.field,el]));
     this.labels=[...root.querySelectorAll("[data-i]")];
-    this.visibility=[...root.querySelectorAll("[data-option]")];
+    this.visibility=[...root.querySelectorAll("[data-option],[data-source]")];
     this.branches=[...root.querySelectorAll(".branches")];
     this.nativeDialog=root.querySelector("ha-dialog.expanded-view");
     this.fallbackDialog=root.querySelector("dialog.expanded-view");
@@ -1017,9 +1018,17 @@ class ElcoHeatPumpCard extends DeviceView {
     this.board.classList.toggle("paused",!cfg.animate);
     for(const el of this.labels) el.textContent=t(el.dataset.i);
     const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
-      showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta,
+      showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta && Boolean(src.supply) && Boolean(src.returnTemp),
       maintenance:cfg.show_maintenance && maintenance.available};
-    for(const el of this.visibility) el.hidden=!visible[el.dataset.option];
+    // Readings no entity on this plant can ever fill turn invisible but keep
+    // their space, so every other reading stays at its usual position; values
+    // that are mapped but momentarily unavailable keep their row and show N/A.
+    for(const el of this.visibility){
+      const optionHidden=el.dataset.option?!visible[el.dataset.option]:false;
+      const sourceHidden=Boolean(el.dataset.source&&!src[el.dataset.source]);
+      el.hidden=optionHidden;
+      el.classList.toggle("sourceless",sourceHidden);
+    }
     this.maintenanceButton.toggleAttribute("data-active",maintenance.count>0);
     this.nativeMaintenance.headerTitle=t("maintenance");
     if(!visible.maintenance){

@@ -12,6 +12,10 @@ const env = {
 };
 const api = vm.runInNewContext(source + "\n;({operation, resolveSources, temperature, numberFormat, zoneList, registryFor, selectedDevice, resolvedPalette, ElcoHeatPumpCard, ElcoHeatPumpEditor, OPTIONS})", env);
 const state = (value, attributes={}) => ({state:value,attributes});
+function mockVisibilityElement(dataset) {
+  const classes = new Set();
+  return {dataset,hidden:false,classList:{toggle(name,on){on?classes.add(name):classes.delete(name)},contains:name=>classes.has(name)}};
+}
 function fixture() {
   const values = {run:"on",controller:"Compressor 1 on",heat:"on",request:"on",q3:"off",online:"on"};
   const hass = {states:{},connection:{connected:true},config:{unit_system:{temperature:"°C"}}};
@@ -140,6 +144,36 @@ test("renamed entities, zone isolation, optional overrides and controller family
   assert.equal(api.resolveSources(rows,{},1).thermostat,undefined);
   assert.equal(api.resolveSources(rows,{entities:{hkTarget:"sensor.manual_target"}},2).hkTarget.id,"sensor.manual_target");
 });
+test("readings without a matching entity turn invisible while mapped ones stay visible",async()=>{
+  const card=makeCard();
+  // A Galevo-like device: flow and circuit temperatures exist, the heat-pump
+  // return temperature and flow setpoint do not.
+  const keys=["heat_pump_flow_temperature","heating_circuit_flow_temperature","heating_circuit_flow_setpoint_temperature","outside_temperature","dhw_current_temperature","heat_pump_running","heat_pump_mode"];
+  const registry=Object.fromEntries(keys.map(key=>{
+    const domain=key==="heat_pump_running"?"binary_sensor":"sensor";
+    const id=domain+"."+key;
+    return [id,{entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"}];
+  }));
+  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  card.fields={};
+  card.visibility=[
+    mockVisibilityElement({source:"supply"}),mockVisibilityElement({source:"returnTemp"}),mockVisibilityElement({source:"wpTarget",option:"targets"}),
+    mockVisibilityElement({option:"spread"}),mockVisibilityElement({option:"showOutdoor",source:"outside"}),mockVisibilityElement({source:"circuit"}),
+  ];
+  card.setConfig({device_id:"example"});card.hass=hass;
+  await card._record.promise;
+  const byKey=Object.fromEntries(card.visibility.map(el=>[el.dataset.source||el.dataset.option,el]));
+  // Unassigned readings turn invisible but keep their layout space.
+  assert.equal(byKey.returnTemp.hidden,false);
+  assert.equal(byKey.returnTemp.classList.contains("sourceless"),true);
+  assert.equal(byKey.wpTarget.classList.contains("sourceless"),true);
+  // Mapped readings stay fully visible.
+  assert.equal(byKey.supply.classList.contains("sourceless"),false);
+  assert.equal(byKey.outside.classList.contains("sourceless"),false);
+  assert.equal(byKey.circuit.classList.contains("sourceless"),false);
+  // The temperature difference hides when either side is unassigned.
+  assert.equal(byKey.spread.hidden,true);
+});
 test("device selection and scoped batched discovery are shared by card and editor",async()=>{
   let count=0;const device="test-device";
   const entry={entity_id:"sensor.example",platform:"elco_aerotop",device_id:device,unique_id:"example_outside_temperature"};
@@ -227,7 +261,7 @@ function makeCard(){
     isConnected:true,dataset:{},style:{},toggleAttribute(){},
     stage:{dataset:{},toggleAttribute(){}},notice:{},
     board:{dataset:{},classList:{toggle(){}},querySelector:()=>svg,append(){}},
-    labels:[],visibility:["header","updated","refresh","showOutdoor"].map(option=>({dataset:{option}})),fields:{},branches:[],
+    labels:[],visibility:["header","updated","refresh","showOutdoor"].map(option=>mockVisibilityElement({option})),fields:{},branches:[],
     controls:[],shadowRoot:{getElementById:()=>({append(){}})},dialog:{open:false},nativeDialog:{},
     maintenanceButton:{toggleAttribute(){}},nativeMaintenance:{},fallbackMaintenance:{open:false},maintenanceFields:[],
     fallbackDialog:{setAttribute(){},querySelector:()=>svg},
@@ -243,11 +277,16 @@ test("maintenance follows the gateway, handles partial or stale readings and res
     const id="sensor.renamed_"+i;
     return [id,{entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"}];
   }));
-  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  const tempStates={};
+  for(const [id,key] of [["sensor.flow","heat_pump_flow_temperature"],["sensor.ret","heat_pump_return_temperature"]]){
+    registry[id]={entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"};
+    tempStates[id]={state:"30",attributes:{unit_of_measurement:"°C"}};
+  }
+  const hass={entities:registry,states:{...tempStates},connection:{connected:true},callWS:async()=>registry};
   const summary={dataset:{},hasAttribute:()=>false,classList:{toggle(){}}};
   card.fields={maintenanceSummary:summary};
   card.maintenanceFields=["code1","priority1","code2","priority2"].map(detail=>({dataset:{detail}}));
-  card.visibility=["spread","maintenance"].map(option=>({dataset:{option}}));
+  card.visibility=["spread","maintenance"].map(option=>mockVisibilityElement({option}));
   card.setConfig({device_id:"example"});card.hass=hass;
   await card._record.promise;
   function update(first,second){
