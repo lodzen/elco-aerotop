@@ -23,6 +23,8 @@ In the screenshot, the compressor is on and the heating circuit is active. The o
 
 The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. Supply is the temperature of the water circulating through that zone. A missing supply target appears as **N/A**. The tank reading and its comfort target refer to domestic hot water.
 
+Readings whose entity does not exist on the selected gateway turn invisible instead of showing a permanent **N/A** — but they keep their space, so every other reading stays in its usual place on the diagram. On Galevo systems, for example, the heat-pump return temperature, its supply target and the temperature difference (ΔT) disappear because the EM20 reports no return sensor. A reading that is matched but momentarily unavailable keeps its row and shows **N/A** until it recovers. Clearing an entity override restores the automatic match.
+
 ### Colors and operating states
 
 Read the coil inside each symbol first. It shows what that part of the system reports. Then look at the pipes **between** the symbols. They show an expected route only when the operating signals identify one destination.
