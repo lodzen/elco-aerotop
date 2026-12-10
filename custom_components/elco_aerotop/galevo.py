@@ -1,4 +1,4 @@
-"""Decode Galevo weekly-program schedules for domestic hot water."""
+"""Decode Galevo EM20 energy-manager readings and weekly-program schedules."""
 
 from __future__ import annotations
 
@@ -216,3 +216,88 @@ def dhw_scheduled_period(data: ElcoData, moment: datetime) -> str | None:
     if level == 0:
         return DHW_SETPOINT_REDUCED
     return None
+
+
+EM20_MODE_STATES = {
+    0: "off",
+    1: "standby",
+    2: "cooling",
+    3: "heating",
+    4: "booster_heating",
+    5: "booster_cooling",
+    6: "rating_heating_mode",
+    7: "rating_cooling_mode",
+    8: "freeze_protection",
+    9: "defrost",
+    10: "high_temperature_protection",
+    11: "timeguard",
+    12: "system_fail",
+    13: "hard_system_fail",
+    14: "pump_down",
+    15: "soft_fail_mode",
+    16: "rating_only_fan",
+    17: "defrost",
+    18: "cascade_heating",
+    19: "cascade_cooling",
+}
+EM20_BACKUP_HEAT_STATES = {0: "off", 1: "on"}
+
+# Hot-water charging drives the heat-pump flow far above the weather-compensated
+# heating-circuit setpoint. Multi-day live-plant validation found space heating
+# within +5 K, transient compressor-startup spikes up to +10 K and genuine
+# charging episodes at +18 K or more, so the threshold sits between the spikes
+# and the charges rather than just above the space-heating band.
+DHW_CHARGING_FLOW_EXCESS = 11.0
+
+
+def menu_item_number(data: ElcoData, item_id: str) -> float | None:
+    """Return a finite numeric gateway-menu reading."""
+    item = data.discovery.menu_items.get(item_id)
+    if not isinstance(item, dict) or item.get("error") is True:
+        return None
+    return parse_number(item.get("value"))
+
+
+def em20_item_number(data: ElcoData, item_id: str) -> float | None:
+    """Return a finite EM20 energy-manager reading while the item is usable."""
+    item = data.discovery.menu_items.get(item_id)
+    if not isinstance(item, dict) or not galevo_item_available(item):
+        return None
+    return menu_item_number(data, item_id)
+
+
+def em20_enum_state(data: ElcoData, item_id: str, states: dict[int, str]) -> str | None:
+    """Map an EM20 numeric menu value onto its translation key."""
+    value = em20_item_number(data, item_id)
+    return states.get(int(value)) if value is not None and value.is_integer() else None
+
+
+def em20_flow_temperature(data: ElcoData) -> float | None:
+    """Return the heating-circuit flow temperature with the EM20 fallback chain."""
+    value = system_item_number(data, "ChFlowTemp")
+    if value is not None:
+        return value
+    return em20_item_number(data, "349")
+
+
+def estimated_dhw_charging(data: ElcoData) -> bool | None:
+    """Estimate hot-water charging from the flow excess over the heating setpoint."""
+    flow = em20_item_number(data, "348")
+    setpoint = system_item_number(data, "ChFlowSetpointTemp")
+    if flow is None or setpoint is None:
+        return None
+    return flow - setpoint >= DHW_CHARGING_FLOW_EXCESS
+
+
+def dhw_charging_inputs_available(data: ElcoData) -> bool:
+    """Return whether both charging-estimate inputs are currently usable.
+
+    The estimate pairs the EM20 flow reading with the heating-circuit
+    setpoint; when either input drops out — a failed menu batch empties the
+    flow readings, or the system items degrade — the estimate itself has no
+    sound basis regardless of what it last published.
+    """
+    return (
+        em20_item_number(data, "348") is not None
+        and system_item_number(data, "ChFlowSetpointTemp") is not None
+    )

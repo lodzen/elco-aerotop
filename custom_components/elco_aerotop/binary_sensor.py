@@ -10,9 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 
 from .capabilities import supports_cooling, supports_room_sensor
-from .const import SYSTEM_TYPE_BSB
+from .const import SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
+from .galevo import estimated_dhw_charging
 from .models import ElcoData
 
 
@@ -81,7 +82,11 @@ class ElcoBinarySensor(ElcoAerotopEntity, BinarySensorEntity):
 
 
 class ElcoDhwOutputSensor(ElcoBinarySensor):
-    """Report the Q3 output command only while a valid reading is available."""
+    """Report hot-water output activity only while a valid reading is available.
+
+    BSB plants expose the measured Q3 output command; Galevo EM20 plants use the
+    integration's charging estimate instead. Both share this availability rule.
+    """
 
     @property
     def available(self) -> bool:
@@ -122,6 +127,15 @@ def _create_entities(
         )
         if coordinator.dhw_output_active is not None or output.has_registry_entry("binary_sensor"):
             entities.append(output)
+
+    if data.discovery.system_type == SYSTEM_TYPE_GALEVO and features.get("hasEm20") is True:
+        # The estimate is opt-in while its accuracy is evaluated upstream.
+        charging = ElcoDhwOutputSensor(
+            coordinator, "dhw_charging", estimated_dhw_charging, enabled_default=False
+        )
+        registered = charging.has_registry_entry("binary_sensor")
+        if estimated_dhw_charging(data) is not None or registered:
+            entities.append(charging)
 
     if _gateway_online(data) is not None:
         entities.append(

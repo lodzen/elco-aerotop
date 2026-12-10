@@ -71,6 +71,7 @@
       "automatic_thermoregulation": { "name": "Régulation thermique automatique" },
       "controller_error": { "name": "Défaut du régulateur" },
       "dhw_boost": { "name": "Marche forcée de l’eau chaude sanitaire" },
+      "dhw_charging": { "name": "Recharge ECS estimée" },
       "dhw_enabled": { "name": "Eau chaude sanitaire activée" },
       "dhw_temperature_error": { "name": "Défaut de la sonde de température d’eau chaude sanitaire" },
       "flame_on": { "name": "Flamme présente" },

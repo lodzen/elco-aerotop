@@ -71,6 +71,7 @@
       "automatic_thermoregulation": { "name": "Automatische Temperaturregelung" },
       "controller_error": { "name": "Reglerstörung" },
       "dhw_boost": { "name": "Warmwasser-Schnellaufheizung" },
+      "dhw_charging": { "name": "Geschätzte Warmwasser-Ladung" },
       "dhw_enabled": { "name": "Warmwasserbereitung aktiviert" },
       "dhw_temperature_error": { "name": "Störung des Warmwasserfühlers" },
       "flame_on": { "name": "Flamme brennt" },

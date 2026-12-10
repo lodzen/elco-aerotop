@@ -71,6 +71,7 @@
       "automatic_thermoregulation": { "name": "Automatic thermoregulation" },
       "controller_error": { "name": "Controller error" },
       "dhw_boost": { "name": "Domestic hot water boost" },
+      "dhw_charging": { "name": "Estimated DHW charging" },
       "dhw_enabled": { "name": "Domestic hot water enabled" },
       "dhw_temperature_error": { "name": "Domestic hot water temperature sensor problem" },
       "flame_on": { "name": "Flame on" },

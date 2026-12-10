@@ -37,7 +37,13 @@ from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .galevo import (
     DHW_SETPOINT_COMFORT,
     DHW_SETPOINT_REDUCED,
+    EM20_BACKUP_HEAT_STATES,
+    EM20_MODE_STATES,
     dhw_scheduled_period,
+    em20_enum_state,
+    em20_flow_temperature,
+    em20_item_number,
+    menu_item_number,
     next_time_program_transition,
 )
 from .models import (
@@ -50,30 +56,6 @@ from .models import (
     bsb_point_field_value,
     bsb_point_value,
 )
-
-_EM20_MODE_STATES = {
-    0: "off",
-    1: "standby",
-    2: "cooling",
-    3: "heating",
-    4: "booster_heating",
-    5: "booster_cooling",
-    6: "rating_heating_mode",
-    7: "rating_cooling_mode",
-    8: "freeze_protection",
-    9: "defrost",
-    10: "high_temperature_protection",
-    11: "timeguard",
-    12: "system_fail",
-    13: "hard_system_fail",
-    14: "pump_down",
-    15: "soft_fail_mode",
-    16: "rating_only_fan",
-    17: "defrost",
-    18: "cascade_heating",
-    19: "cascade_cooling",
-}
-_EM20_BACKUP_HEAT_STATES = {0: "off", 1: "on"}
 
 
 class ElcoSensor(ElcoAerotopEntity, SensorEntity):
@@ -455,38 +437,6 @@ def _energy_value(data: ElcoData, kind: int, period: int, window: str) -> float 
     return _energy_sum(values, 24 if period == 1 else 7)
 
 
-def _menu_item_value(data: ElcoData, item_id: str) -> float | None:
-    item = data.discovery.menu_items.get(item_id)
-    if not isinstance(item, dict) or item.get("error") is True:
-        return None
-    return _as_number(item.get("value"))
-
-
-def _em20_menu_item_value(data: ElcoData, item_id: str) -> float | None:
-    item = data.discovery.menu_items.get(item_id)
-    if not isinstance(item, dict) or (
-        item.get("invalid") is True
-        or item.get("available") is False
-        or item.get("isAvailable") is False
-    ):
-        return None
-    value = _menu_item_value(data, item_id)
-    return value if value is not None and isfinite(value) else None
-
-
-def _em20_enum_state(data: ElcoData, item_id: str, states: dict[int, str]) -> str | None:
-    value = _em20_menu_item_value(data, item_id)
-    return states.get(int(value)) if value is not None and value.is_integer() else None
-
-
-def _galevo_em20_flow_temperature(data: ElcoData) -> float | None:
-    if _has_system_item(data, "ChFlowTemp"):
-        value = _as_number(data.discovery.system_value("ChFlowTemp"))
-        if value is not None and isfinite(value):
-            return value
-    return _em20_menu_item_value(data, "349")
-
-
 def _bsb_available(data: ElcoData, address: str) -> bool:
     return bsb_point_available(data.discovery.bsb_points.get(address))
 
@@ -764,14 +714,14 @@ def _create_entities(
                 entities.append(circuit_sensor)
             continue
         if em20 and item_id == "ChFlowTemp":
-            if _galevo_em20_flow_temperature(data) is not None:
+            if em20_flow_temperature(data) is not None:
                 entities.append(
                     ElcoSensor(
                         coordinator,
                         key,
-                        _galevo_em20_flow_temperature,
+                        em20_flow_temperature,
                         temperature=True,
-                        available_fn=lambda state: _galevo_em20_flow_temperature(state) is not None,
+                        available_fn=lambda state: em20_flow_temperature(state) is not None,
                     )
                 )
             continue
@@ -905,18 +855,18 @@ def _create_entities(
             ("119", "gateway_signal_level", False, True),
             ("130", "online_outdoor_temperature", True, False),
         ):
-            if _menu_item_value(data, item_id) is None:
+            if menu_item_number(data, item_id) is None:
                 continue
             entities.append(
                 ElcoSensor(
                     coordinator,
                     key,
-                    lambda state, source=item_id: _menu_item_value(state, source),
+                    lambda state, source=item_id: menu_item_number(state, source),
                     temperature=is_temperature,
                     measurement=not is_temperature,
                     entity_category=EntityCategory.DIAGNOSTIC,
                     available_fn=lambda state, source=item_id: (
-                        _menu_item_value(state, source) is not None
+                        menu_item_number(state, source) is not None
                     ),
                     enabled_default=enabled_default,
                 )
@@ -927,36 +877,36 @@ def _create_entities(
                 ("348", "heat_pump_flow_temperature"),
                 ("341", "heat_pump_outside_air_temperature"),
             ):
-                if _em20_menu_item_value(data, item_id) is None:
+                if em20_item_number(data, item_id) is None:
                     continue
                 entities.append(
                     ElcoSensor(
                         coordinator,
                         key,
-                        lambda state, source=item_id: _em20_menu_item_value(state, source),
+                        lambda state, source=item_id: em20_item_number(state, source),
                         temperature=True,
                         available_fn=lambda state, source=item_id: (
-                            _em20_menu_item_value(state, source) is not None
+                            em20_item_number(state, source) is not None
                         ),
                     )
                 )
 
             for item_id, key, states in (
-                ("340", "heat_pump_mode", _EM20_MODE_STATES),
-                ("337", "ch_backup_resistance", _EM20_BACKUP_HEAT_STATES),
+                ("340", "heat_pump_mode", EM20_MODE_STATES),
+                ("337", "ch_backup_resistance", EM20_BACKUP_HEAT_STATES),
             ):
-                if _em20_enum_state(data, item_id, states) is None:
+                if em20_enum_state(data, item_id, states) is None:
                     continue
                 entities.append(
                     ElcoSensor(
                         coordinator,
                         key,
-                        lambda state, source=item_id, options=states: _em20_enum_state(
+                        lambda state, source=item_id, options=states: em20_enum_state(
                             state, source, options
                         ),
                         enum_options=list(dict.fromkeys(states.values())),
                         available_fn=lambda state, source=item_id, options=states: (
-                            _em20_enum_state(state, source, options) is not None
+                            em20_enum_state(state, source, options) is not None
                         ),
                     )
                 )

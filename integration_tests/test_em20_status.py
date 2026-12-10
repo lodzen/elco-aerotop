@@ -355,3 +355,111 @@ async def test_galevo_command_cancels_pending_em20_read(hass, em20_fixture):
     api.async_set_galevo_plant_mode.assert_awaited_once_with(0, old_mode=1)
     assert coordinator.data.discovery.system_value("PlantMode") == 0
     assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+
+
+def _binary_entity_id(hass, key):
+    return er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, f"{GATEWAY_ID}_{key}")
+
+
+def _binary_state(hass, key):
+    entity_id = _binary_entity_id(hass, key)
+    return hass.states.get(entity_id) if entity_id else None
+
+
+def _enable_dhw_charging(hass):
+    # The estimate is disabled by default; pre-registering the entry enabled
+    # keeps it active, like a user turning it on in the entity registry.
+    er.async_get(hass).async_get_or_create("binary_sensor", DOMAIN, f"{GATEWAY_ID}_dhw_charging")
+
+
+async def test_dhw_charging_estimate_is_disabled_by_default(hass, em20_fixture):
+    _, entry, core_items, _ = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    await _setup(hass, entry)
+    entity_id = _binary_entity_id(hass, "dhw_charging")
+    assert entity_id is not None
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(entity_id) is None
+
+
+async def test_dhw_charging_estimate_follows_flow_excess(hass, em20_fixture):
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    # The fixture's flow of 31 °C is 5 K above the 26 °C heating setpoint.
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    status_items["348"] = {"value": 32.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    status_items["348"] = {"value": 52.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    status_items["348"] = {"value": 27.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
+async def test_dhw_charging_requires_usable_flow_and_setpoint(hass, em20_fixture):
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    status_items["348"] = {"value": 55.0, "error": False, "invalid": True}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    status_items["348"] = {"value": 55.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0, "invalid": True}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+
+async def test_dhw_charging_setpoint_arriving_before_em20_flow(hass, em20_fixture):
+    """Document the mixed-age reading while inputs update on different cadences.
+
+    The heating-circuit setpoint arrives with the regular system-items poll
+    while EM20 menu item 348 lags one status batch behind. A dropped setpoint
+    paired with the stale higher flow can therefore read as a flow excess for
+    one cycle; the estimate recovers as soon as the EM20 reading catches up.
+    """
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 31.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # The system-items poll delivers a new lower setpoint while menu item 348
+    # still holds the previous flow: the excess widens beyond the threshold.
+    core_items["ChFlowSetpointTemp:0"] = {"value": 24.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    # Once the EM20 batch catches up with the equally lower flow, the
+    # transient excess disappears again.
+    status_items["348"] = {"value": 25.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
+async def test_dhw_charging_needs_em20_and_inputs(hass, galevo_fixture, em20_fixture):
+    api, entry, core_items = galevo_fixture
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _binary_entity_id(hass, "dhw_charging") is None
+    await hass.config_entries.async_unload(entry.entry_id)
+
+    _, entry, core_items, _ = em20_fixture
+    # EM20 is present, but the heating flow setpoint is not.
+    await _setup(hass, entry)
+    assert _binary_entity_id(hass, "dhw_charging") is None
