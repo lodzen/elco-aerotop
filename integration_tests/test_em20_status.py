@@ -391,7 +391,13 @@ async def test_dhw_charging_estimate_follows_flow_excess(hass, em20_fixture):
     # The fixture's flow of 31 °C is 5 K above the 26 °C heating setpoint.
     assert _binary_state(hass, "dhw_charging").state == "off"
 
-    status_items["348"] = {"value": 32.0, "error": False}
+    # 10 K of excess stays below the threshold: startup spikes reach this far.
+    status_items["348"] = {"value": 36.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # 11 K of excess is the threshold: hot-water charging territory.
+    status_items["348"] = {"value": 37.0, "error": False}
     await _refresh(hass, coordinator)
     assert _binary_state(hass, "dhw_charging").state == "on"
 
@@ -431,12 +437,15 @@ async def test_dhw_charging_setpoint_arriving_before_em20_flow(hass, em20_fixtur
     while EM20 menu item 348 lags one status batch behind. A dropped setpoint
     paired with the stale higher flow can therefore read as a flow excess for
     one cycle; the estimate recovers as soon as the EM20 reading catches up.
+    The widened threshold makes this rare — the pairing must reach 11 K —
+    but a startup spike coinciding with a setpoint drop can still cross it.
     """
     _, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
-    status_items["348"] = {"value": 31.0, "error": False}
+    status_items["348"] = {"value": 35.0, "error": False}
     _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
+    # 35 °C over a 26 °C setpoint is a 9 K startup spike: below the threshold.
     assert _binary_state(hass, "dhw_charging").state == "off"
 
     # The system-items poll delivers a new lower setpoint while menu item 348

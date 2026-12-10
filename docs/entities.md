@@ -339,13 +339,13 @@ thermostat activity is preferable when separate heating/cooling flags are return
 which report no direct hot-water charging state. It is disabled by default while its accuracy
 is evaluated; enable it in the entity registry to use it. The estimate turns on when the
 heat-pump flow temperature (EM20 item 348) exceeds the heating-circuit flow setpoint by at
-least 6 K: space heating tracks its weather-compensated setpoint within a couple of kelvin,
-while hot-water charging drives the flow far above it. The estimate is unavailable when
-either reading is missing, invalid, or out of service. It lags real events by the polling
-interval and can briefly outlast the end of charging while the flow temperature decays. The
-two inputs refresh on different cadences, so a changed heating setpoint can pair with a stale
-flow reading for one cycle — short flow spikes outside hot-water charging can therefore read
-as brief charging episodes.
+least 11 K: space heating tracks its weather-compensated setpoint within a few kelvin and
+transient compressor-startup spikes were observed up to 10 K of excess, while hot-water
+charging drives the flow far above it (18 K and more in validation). The estimate is
+unavailable when either reading is missing, invalid, or out of service. It lags real events
+by the polling interval and can briefly outlast the end of charging while the flow
+temperature decays. The two inputs refresh on different cadences, so a changed heating
+setpoint can pair with a stale flow reading for one cycle.
 
 ## Diagnostic configuration values
 
