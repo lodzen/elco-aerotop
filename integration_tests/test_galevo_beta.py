@@ -605,6 +605,10 @@ async def test_dhw_scheduled_period_follows_autumn_repeated_hour(hass, galevo_fi
     [
         pytest.param(lambda plan, program: plan.update(days=1), id="scalar-days"),
         pytest.param(
+            lambda plan, program: program.update(allowedTemp="broken"), id="scalar-allowed"
+        ),
+        pytest.param(lambda plan, program: program.update(allowedTemp=None), id="null-allowed"),
+        pytest.param(
             lambda plan, program: plan["slices"][0].update(**{"from": 10**15}),
             id="huge-slice-start",
         ),

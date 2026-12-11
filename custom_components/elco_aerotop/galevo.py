@@ -40,15 +40,13 @@ class _WeeklyProgram:
     levels: tuple[tuple[int, ...], ...]
 
 
-def _program_payload(payload: Any) -> dict[str, Any] | None:
-    """Unwrap one weekly-program response down to the mapping holding plans."""
+def _program_payload(payload: Any, program: str) -> dict[str, Any] | None:
+    """Read the requested program from a named envelope or a flat response."""
     if not isinstance(payload, dict):
         return None
-    if isinstance(payload.get("plans"), list):
-        return payload
-    for value in payload.values():
-        if isinstance(value, dict) and isinstance(value.get("plans"), list):
-            return value
+    body = payload.get(program, payload)
+    if isinstance(body, dict) and isinstance(body.get("plans"), list):
+        return body
     return None
 
 
@@ -60,7 +58,7 @@ def _integer(value: Any) -> int | None:
     return int(number)
 
 
-def _parse_weekly_program(payload: Any) -> _WeeklyProgram | None:
+def _parse_weekly_program(schedules: dict[str, Any], program: str) -> _WeeklyProgram | None:
     """Validate one weekly-program payload into an evaluation table.
 
     The gateway occasionally serves degraded structures — scalar ``days``,
@@ -68,12 +66,14 @@ def _parse_weekly_program(payload: Any) -> _WeeklyProgram | None:
     makes the whole program unusable rather than partially trustworthy: a
     partially valid program would evaluate windows that were never written.
     """
-    body = _program_payload(payload)
+    body = _program_payload(schedules.get(program), program)
     if body is None:
         return None
     allowed: set[int] | None = None
-    raw_allowed = body.get("allowedTemp")
-    if isinstance(raw_allowed, list):
+    if "allowedTemp" in body:
+        raw_allowed = body["allowedTemp"]
+        if not isinstance(raw_allowed, list):
+            return None
         allowed = set()
         for item in raw_allowed:
             level = _integer(item)
@@ -150,7 +150,7 @@ def time_program_level(schedules: dict[str, Any], program: str, moment: datetime
     has no slice at or before the moment, the program's default level applies.
     Structurally unusable programs report no level at all.
     """
-    program_table = _parse_weekly_program(schedules.get(program))
+    program_table = _parse_weekly_program(schedules, program)
     if program_table is None:
         return None
     return _program_level(program_table, moment)
@@ -179,7 +179,7 @@ def next_time_program_transition(
     minute boundaries are the plant's minute boundaries — evaluates exactly
     the wall clock the controller's clock shows, midnight crossings included.
     """
-    program_table = _parse_weekly_program(schedules.get(program))
+    program_table = _parse_weekly_program(schedules, program)
     if program_table is None:
         return None
     timezone = moment.tzinfo

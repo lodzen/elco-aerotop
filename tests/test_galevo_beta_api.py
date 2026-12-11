@@ -24,7 +24,7 @@ from custom_components.elco_aerotop.control_mapping import (
     zone_hvac_modes,
     zone_mode_for_hvac,
 )
-from custom_components.elco_aerotop.galevo import time_program_level
+from custom_components.elco_aerotop.galevo import next_time_program_transition, time_program_level
 from custom_components.elco_aerotop.models import PlantState, ZoneState
 
 
@@ -510,6 +510,32 @@ _PROGRAM_7_WIRE_RESPONSE = {
         "ext": True,
     }
 }
+
+
+@pytest.mark.parametrize(
+    ("envelope", "expected"),
+    [
+        ("zone_only", None),
+        ("invalid_dhw", None),
+        ("zone_before_dhw", 1),
+        ("flat", 1),
+    ],
+)
+def test_dhw_uses_only_the_requested_program(envelope, expected):
+    dhw = _PROGRAM_7_WIRE_RESPONSE["Dhw"].copy()
+    del dhw["allowedTemp"]  # Optional when the gateway omits the field.
+    zone = {"defaultTemp": 0, "plans": [{"days": [1], "slices": []}]}
+    payloads = {
+        "zone_only": {"Zone1": zone},
+        "invalid_dhw": {"Dhw": {}, "Zone1": zone},
+        "zone_before_dhw": {"Zone1": zone, "Dhw": dhw},
+        "flat": dhw,
+    }
+    now = datetime(2026, 12, 7, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+    schedules = {"Dhw": payloads[envelope]}
+    assert time_program_level(schedules, "Dhw", now) == expected
+    boundary = now.replace(hour=19) if expected is not None else None
+    assert next_time_program_transition(schedules, "Dhw", now) == boundary
 
 
 async def test_program_7_wire_response_decodes_into_correct_levels():
