@@ -252,10 +252,14 @@ only: a manual boost during a reduced window still reads **Reduced** here and sh
 existing boost entity, and Always-active mode has no schedule at all because it carries its
 own writable target. The sensor is unavailable in Always-active mode, while hot water is
 disabled, while the mode item is missing or invalid, or while the weekly program has not
-been fetched. The state flips locally exactly at each program window boundary without
-waiting for the next poll and without extra gateway requests; a revised program propagates
-with the slow discovery refresh and re-arms the next transition. Times are evaluated in
-Home Assistant's configured time zone, which the plant clock is expected to share.
+been fetched. A structurally unusable program — degraded plan shapes, fractional or
+undocumented levels, slice starts outside the day — is rejected as a whole rather than
+partially trusted and recovers when a valid revision arrives. The state flips locally
+exactly at each program window boundary without waiting for the next poll and without
+extra gateway requests, across midnight and daylight-saving transitions; a revised program
+propagates with the slow discovery refresh and re-arms the next transition. Times are
+evaluated in Home Assistant's configured time zone, which the plant clock is expected to
+share.
 
 ## BSB live generator readings
 

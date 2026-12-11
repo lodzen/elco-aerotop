@@ -312,11 +312,6 @@ class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
         self._arm_transition()
 
 
-def _dhw_scheduled_period_state(state: ElcoData) -> str | None:
-    """Evaluate the cached weekly DHW program at the current local time."""
-    return dhw_scheduled_period(state, dt_util.now())
-
-
 def _as_number(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
@@ -954,10 +949,14 @@ def _create_entities(
                     temperature=True,
                 )
             )
+        # Existence follows static capability — the mode item and a fetched
+        # program response — never the current evaluation: an unusable or
+        # degraded program must yield an unavailable entity that can recover
+        # when a valid revision arrives, not a missing one.
         scheduled_period = ElcoDhwScheduleSensor(coordinator)
-        if _dhw_scheduled_period_state(data) is not None or scheduled_period.has_registry_entry(
-            "sensor"
-        ):
+        if (
+            _has_system_item(data, "DhwMode") and "Dhw" in data.discovery.schedules
+        ) or scheduled_period.has_registry_entry("sensor"):
             entities.append(scheduled_period)
 
     for zone_number, zone in data.zones.items():
