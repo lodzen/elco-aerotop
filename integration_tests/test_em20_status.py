@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import _plant_mode
 from test_galevo_beta import galevo_fixture as galevo_fixture
@@ -430,17 +432,17 @@ async def test_dhw_charging_requires_usable_flow_and_setpoint(hass, em20_fixture
     assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
 
 
-async def test_dhw_charging_setpoint_arriving_before_em20_flow(hass, em20_fixture):
-    """Document the mixed-age reading while inputs update on different cadences.
+async def test_dhw_charging_never_pairs_new_setpoint_with_stale_flow(hass, em20_fixture):
+    """The estimate ignores core-only updates while the EM20 batch is pending.
 
-    The heating-circuit setpoint arrives with the regular system-items poll
-    while EM20 menu item 348 lags one status batch behind. A dropped setpoint
-    paired with the stale higher flow can therefore read as a flow excess for
-    one cycle; the estimate recovers as soon as the EM20 reading catches up.
-    The widened threshold makes this rare — the pairing must reach 11 K —
-    but a startup spike coinciding with a setpoint drop can still cross it.
+    The heating-circuit setpoint rides the core snapshot while menu item 348
+    arrives in a trailing background batch, and every core snapshot carries
+    the last batch's flow forward. Pairing the freshly published lower
+    setpoint with that carried-over flow would emit a false on-transition
+    that fires automations, so the estimate recomputes only once the batch
+    for the refresh completes.
     """
-    _, entry, core_items, status_items = em20_fixture
+    api, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     status_items["348"] = {"value": 35.0, "error": False}
     _enable_dhw_charging(hass)
@@ -448,17 +450,136 @@ async def test_dhw_charging_setpoint_arriving_before_em20_flow(hass, em20_fixtur
     # 35 °C over a 26 °C setpoint is a 9 K startup spike: below the threshold.
     assert _binary_state(hass, "dhw_charging").state == "off"
 
-    # The system-items poll delivers a new lower setpoint while menu item 348
-    # still holds the previous flow: the excess widens beyond the threshold.
+    # Hold the EM20 response open while the core poll publishes a lower
+    # setpoint: the stale 35 °C pairing would cross 11 K, but no transitional
+    # value may be emitted — the state holds while the batch is pending.
+    batch_started = asyncio.Event()
+    release_batch = asyncio.Event()
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def held_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            batch_started.set()
+            await release_batch.wait()
+            return await default_menu_items(ids)
+        return await default_menu_items(ids)
+
+    entity_id = _binary_entity_id(hass, "dhw_charging")
+    transitions: list[str] = []
+
+    @callback
+    def record(event):
+        if event.data.get("entity_id") == entity_id and (new := event.data.get("new_state")):
+            transitions.append(new.state)
+
+    hass.bus.async_listen("state_changed", record)
+
+    # The setpoint drops to 24 °C and the batch is held open across the core
+    # publish. Pairing the fresh setpoint with the carried-over 35 °C flow
+    # would cross the 11 K threshold — a combination the plant never had.
     core_items["ChFlowSetpointTemp:0"] = {"value": 24.0}
+    status_items["348"] = {"value": 25.0, "error": False}
+    api.async_get_menu_items.side_effect = held_menu_items
+    try:
+        await coordinator.async_refresh()
+        await asyncio.wait_for(batch_started.wait(), 2)
+        await hass.async_block_till_done()
+        # While the batch is pending the estimate must not move at all.
+        assert _binary_state(hass, "dhw_charging").state == "off"
+
+        # Once the delayed batch completes, the fresh 25 °C pairing is what
+        # gets published — never the transitional false excess.
+        release_batch.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert _binary_state(hass, "dhw_charging").state == "off"
+        assert "on" not in transitions
+    finally:
+        release_batch.set()
+        api.async_get_menu_items.side_effect = default_menu_items
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_dhw_charging_recomputes_on_numerically_identical_reread(hass, em20_fixture):
+    """A batch repeating every value still republishes the pairing inputs.
+
+    If a numerically identical reread were skipped, a setpoint change could
+    never propagate while the flow holds steady: the excess widening past
+    the threshold must surface as soon as the batch completes even though
+    item 348 reads exactly what it read before.
+    """
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 30.0}
+    status_items["348"] = {"value": 35.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    # 35 °C over 30 °C is 5 K of excess: space heating, estimate off.
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # The setpoint drops while the flow rereads numerically identical values.
+    core_items["ChFlowSetpointTemp:0"] = {"value": 23.0}
     await _refresh(hass, coordinator)
     assert _binary_state(hass, "dhw_charging").state == "on"
 
-    # Once the EM20 batch catches up with the equally lower flow, the
-    # transient excess disappears again.
-    status_items["348"] = {"value": 25.0, "error": False}
+
+async def test_dhw_charging_unavailable_while_batch_inputs_missing(hass, em20_fixture):
+    """A failed batch drops the flow input and with it the estimate's basis."""
+    api, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 52.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def failing_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            raise ElcoConnectionError("gateway unreachable")
+        return await default_menu_items(ids)
+
+    api.async_get_menu_items.side_effect = failing_menu_items
     await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    # The next successful batch republishes a fresh pairing.
+    api.async_get_menu_items.side_effect = default_menu_items
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+
+async def test_dhw_charging_holds_last_pairing_across_cancelled_batch(hass, em20_fixture):
+    """A cancelled batch publishes nothing, so the last sound pairing stays."""
+    api, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 31.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "off"
+
+    batch_started = asyncio.Event()
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def hanging_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            batch_started.set()
+            await asyncio.Event().wait()
+        return await default_menu_items(ids)
+
+    api.async_get_menu_items.side_effect = hanging_menu_items
+    try:
+        await coordinator.async_refresh()
+        await asyncio.wait_for(batch_started.wait(), 2)
+        assert coordinator._hp_status_task is not None
+        coordinator._hp_status_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await coordinator._hp_status_task
+        await hass.async_block_till_done()
+        # No publish happened: neither a false transition nor an availability
+        # flap — the entity simply keeps its last sound pairing.
+        assert _binary_state(hass, "dhw_charging").state == "off"
+    finally:
+        api.async_get_menu_items.side_effect = default_menu_items
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_dhw_charging_needs_em20_and_inputs(hass, galevo_fixture, em20_fixture):

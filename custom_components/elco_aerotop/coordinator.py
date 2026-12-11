@@ -134,6 +134,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._background_discovery_task: asyncio.Task[None] | None = None
         self._hp_status_task: asyncio.Task[None] | None = None
         self._hp_status_items: dict[str, dict[str, Any]] = {}
+        # Monotonic sequence of successfully completed heat-pump status
+        # batches, counting numerically identical rereads as well: consumers
+        # pairing these readings with core-snapshot values use it to tell a
+        # fresh batch apart from a stale carry-over.
+        self.hp_status_sequence = 0
         self._pending_zone_lines: set[str] = set()
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
@@ -684,6 +689,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     async def _async_refresh_hp_status(self) -> None:
         """Read one optional heat-pump status batch after publishing core data."""
         items: dict[str, dict[str, Any]] = {}
+        completed = False
         is_bsb = self._system_type() == SYSTEM_TYPE_BSB
         timeout = _BSB_PROBE_TIMEOUT if is_bsb else _HP_STATUS_TIMEOUT
         try:
@@ -706,17 +712,27 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                             for item_id in MENU_ITEM_HP_STATUS_IDS
                             if (key := str(item_id)) in response
                         }
+                    completed = True
         except (ElcoApiError, TimeoutError) as err:
             if isinstance(err, ElcoApiError):
                 self._record_response_backoff(err)
             _LOGGER.debug("Heat-pump status readings unavailable: %s", err)
 
-        self._publish_hp_status(items)
+        if completed:
+            self.hp_status_sequence += 1
+        self._publish_hp_status(items, batch_completed=completed)
 
     @callback
-    def _publish_hp_status(self, items: dict[str, dict[str, Any]]) -> None:
-        """Update the optional heat-pump readings on the latest core snapshot."""
-        if self.unloading or items == self._hp_status_items:
+    def _publish_hp_status(
+        self, items: dict[str, dict[str, Any]], *, batch_completed: bool
+    ) -> None:
+        """Update the optional heat-pump readings on the latest core snapshot.
+
+        A completed batch notifies listeners even when every reading came
+        back numerically identical: consumers keying on the batch sequence
+        must still learn that the pairing inputs refreshed.
+        """
+        if self.unloading or (items == self._hp_status_items and not batch_completed):
             return
         self._hp_status_items = items
         if self.data is None or not self.last_update_success:
@@ -841,7 +857,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             self._background_discovery_task = None
         if self._hp_status_task in tasks:
             self._hp_status_task = None
-            self._publish_hp_status({})
+            self._publish_hp_status({}, batch_completed=False)
 
     def cancel_deferred_discovery(self) -> None:
         """Cancel entry-owned discovery during unload."""

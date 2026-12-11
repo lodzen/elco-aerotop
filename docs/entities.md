@@ -344,8 +344,11 @@ transient compressor-startup spikes were observed up to 10 K of excess, while ho
 charging drives the flow far above it (18 K and more in validation). The estimate is
 unavailable when either reading is missing, invalid, or out of service. It lags real events
 by the polling interval and can briefly outlast the end of charging while the flow
-temperature decays. The two inputs refresh on different cadences, so a changed heating
-setpoint can pair with a stale flow reading for one cycle.
+temperature decays. The two inputs refresh on different cadences — the setpoint rides the
+core snapshot, the flow reading a trailing batch — so the estimate only recomputes when a
+batch completes and never pairs a fresh setpoint with a stale flow; between batches it
+holds the last sound pairing, and the first value after enabling appears with the next
+completed batch.
 
 ## Diagnostic configuration values
 
