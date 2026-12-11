@@ -236,6 +236,15 @@ TimeProg→automatic; Disabled→off, Time Based→heat pump, Always active→pe
 Zones without a room probe can report a zero placeholder, which is suppressed when the
 feature map explicitly reports no room sensor.
 
+`DhwTemp` is **not** schedule-aware (verified 2026-12 through multi-day Home Assistant
+history on a live Galevo plant): the reported target stayed constant at the comfort value
+around the clock, including overnight economy windows of the DHW weekly program — while the
+tank temperature was observably left to cool and only reheated at the comfort window start.
+Whether the comfort or reduced setpoint is operative can therefore only be derived by
+evaluating the `timeProgs/{gw}/7` weekly program (`plans[].days` numbered Sunday=0,
+`slices[].from` in minutes after midnight plant-local time, `temp` 0=reduced/1=comfort),
+not from any reported data item.
+
 Verified against a live Galevo gateway (`tools/remocon_probe.py`, `captures/`): `dataItems`,
 `zones/{1..3}`, `systemState`, `timeProgs/{1,7}`, `menuItems`, `busDevices`, `gatewayInfo`,
 `actions/mostRecent`, `plants`, `plants/features`, and the shared R2 `Features` endpoint all

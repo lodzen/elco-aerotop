@@ -16,9 +16,10 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfVolumeFlowRate,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
+from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
@@ -33,6 +34,12 @@ from .const import (
 from .control_mapping import dhw_operation
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
+from .galevo import (
+    DHW_SETPOINT_COMFORT,
+    DHW_SETPOINT_REDUCED,
+    dhw_scheduled_period,
+    next_time_program_transition,
+)
 from .models import (
     ElcoData,
     NumericVariable,
@@ -271,6 +278,72 @@ class ElcoGalevoEstimatedJazSensor(ElcoAerotopEntity, SensorEntity):
         """Expose the calendar year represented by the value."""
         report = self.coordinator.galevo_annual_metering
         return {"year": report.year} if report is not None else None
+
+
+class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
+    """Weekly-program hot-water period, flipping locally at window boundaries.
+
+    The cached weekly program is static between discovery refreshes, so the
+    period at any moment is computable without gateway traffic: a point-in-time
+    tracker re-writes the state exactly at the next slice start, and a revised
+    program re-arms the tracker through the regular coordinator update.
+    """
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [DHW_SETPOINT_COMFORT, DHW_SETPOINT_REDUCED]
+
+    def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
+        super().__init__(coordinator, "dhw_scheduled_period")
+        self._unsub_transition: Callable[[], None] | None = None
+
+    @property
+    def native_value(self) -> str | None:
+        """Evaluate the cached weekly program at the current local time."""
+        data = self.coordinator.data
+        if data is None:
+            return None
+        return dhw_scheduled_period(data, dt_util.now())
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._arm_transition()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._cancel_transition()
+        await super().async_will_remove_from_hass()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        super()._handle_coordinator_update()
+        self._arm_transition()
+
+    def _cancel_transition(self) -> None:
+        if self._unsub_transition is not None:
+            self._unsub_transition()
+            self._unsub_transition = None
+
+    def _arm_transition(self) -> None:
+        self._cancel_transition()
+        data = self.coordinator.data
+        if data is None:
+            return
+        moment = dt_util.now()
+        transition = next_time_program_transition(data.discovery.schedules, "Dhw", moment)
+        if transition is None:
+            return
+        self._unsub_transition = async_track_point_in_time(
+            self.hass, self._transition_reached, transition
+        )
+
+    @callback
+    def _transition_reached(self, _now: datetime) -> None:
+        self._unsub_transition = None
+        self.async_write_ha_state()
+        self._arm_transition()
 
 
 def _as_number(value: Any) -> float | None:
@@ -913,6 +986,15 @@ def _create_entities(
                     temperature=True,
                 )
             )
+        # Existence follows static capability — the mode item and a fetched
+        # program response — never the current evaluation: an unusable or
+        # degraded program must yield an unavailable entity that can recover
+        # when a valid revision arrives, not a missing one.
+        scheduled_period = ElcoDhwScheduleSensor(coordinator)
+        if (
+            _has_system_item(data, "DhwMode") and "Dhw" in data.discovery.schedules
+        ) or scheduled_period.has_registry_entry("sensor"):
+            entities.append(scheduled_period)
 
     for zone_number, zone in data.zones.items():
         has_cooling = supports_cooling(features, zone)

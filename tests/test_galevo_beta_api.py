@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from test_api import FakeResponse, FakeSession, login_responses
@@ -22,6 +24,7 @@ from custom_components.elco_aerotop.control_mapping import (
     zone_hvac_modes,
     zone_mode_for_hvac,
 )
+from custom_components.elco_aerotop.galevo import time_program_level
 from custom_components.elco_aerotop.models import PlantState, ZoneState
 
 
@@ -473,3 +476,60 @@ async def test_data_item_validation_prevents_requests(monkeypatch, overrides, va
     with pytest.raises(ValueError):
         await client.async_set_galevo_data_item(item, value)
     assert session.calls == []
+
+
+# Anonymized program-7 (DHW) response captured from a live Galevo gateway,
+# retaining the actual API envelope: program-name key, plans with Sunday=0
+# day numbering, minute-of-day slice starts, level table metadata. Weekday
+# comfort 05:45-19:00, weekend comfort 07:00-19:00, reduced otherwise.
+_PROGRAM_7_WIRE_RESPONSE = {
+    "Dhw": {
+        "plans": [
+            {
+                "days": [1, 2, 3, 4, 5],
+                "slices": [
+                    {"from": 0, "temp": 0},
+                    {"from": 345, "temp": 1},
+                    {"from": 1140, "temp": 0},
+                ],
+            },
+            {
+                "days": [6, 0],
+                "slices": [
+                    {"from": 0, "temp": 0},
+                    {"from": 420, "temp": 1},
+                    {"from": 1140, "temp": 0},
+                ],
+            },
+        ],
+        "allowedTemp": [0, 1],
+        "defaultTemp": 0,
+        "baseTemp": 0.0,
+        "tick": 0.0,
+        "maxSwitches": 12,
+        "ext": True,
+    }
+}
+
+
+async def test_program_7_wire_response_decodes_into_correct_levels():
+    client, session = _client(FakeResponse(json_data=_PROGRAM_7_WIRE_RESPONSE))
+    decoded = await client.async_get_galevo_time_prog("Dhw")
+
+    # The decoder hands the envelope through and the evaluator reads it.
+    assert isinstance(decoded, dict)
+    schedules = {"Dhw": decoded}
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # Monday 2026-12-07: reduced at 05:44, comfort at 05:45, reduced at 19:00.
+    assert time_program_level(schedules, "Dhw", datetime(2026, 12, 7, 5, 44, tzinfo=berlin)) == 0
+    assert time_program_level(schedules, "Dhw", datetime(2026, 12, 7, 5, 45, tzinfo=berlin)) == 1
+    assert time_program_level(schedules, "Dhw", datetime(2026, 12, 7, 19, 0, tzinfo=berlin)) == 0
+
+    # Sunday 2026-12-13: comfort starts at the weekend's later 07:00.
+    assert time_program_level(schedules, "Dhw", datetime(2026, 12, 13, 6, 59, tzinfo=berlin)) == 0
+    assert time_program_level(schedules, "Dhw", datetime(2026, 12, 13, 7, 0, tzinfo=berlin)) == 1
+
+    method, url, _ = session.calls[-1]
+    assert method == "GET"
+    assert "/remote/timeProgs/SYNTHETIC_GW/7" in url

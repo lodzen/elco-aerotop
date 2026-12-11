@@ -18,7 +18,7 @@ def _first(mapping: dict[str, Any], *keys: str, default: Any = None) -> Any:
     return default
 
 
-def _number(value: Any) -> float | None:
+def parse_number(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int | float):
@@ -238,7 +238,7 @@ def bsb_live_number(point: Any) -> float | None:
     value = point.get("valueAsString")
     if value in ("", None):
         value = point.get("valueAsNumber")
-    return _number(value)
+    return parse_number(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,12 +262,12 @@ class NumericVariable:
     @classmethod
     def parse(cls, raw: Any) -> NumericVariable:
         if not isinstance(raw, dict):
-            return cls(value=_number(raw))
+            return cls(value=parse_number(raw))
         return cls(
-            value=_number(raw.get("value")),
-            minimum=_number(raw.get("min")),
-            maximum=_number(raw.get("max")),
-            step=_number(raw.get("step")),
+            value=parse_number(raw.get("value")),
+            minimum=parse_number(raw.get("min")),
+            maximum=parse_number(raw.get("max")),
+            step=parse_number(raw.get("step")),
         )
 
     def validate(self, value: float) -> None:
@@ -299,10 +299,10 @@ class SelectVariable:
     @classmethod
     def parse(cls, raw: Any) -> SelectVariable:
         if not isinstance(raw, dict):
-            number = _number(raw)
+            number = parse_number(raw)
             return cls(value=int(number) if number is not None else None)
 
-        value = _number(raw.get("value"))
+        value = parse_number(raw.get("value"))
         parsed_value = int(value) if value is not None else None
         options: list[Option] = []
 
@@ -385,14 +385,14 @@ def _galevo_item(
 
 
 def _galevo_value(item: dict[str, Any] | None) -> float | None:
-    return _number(item.get("value")) if item and galevo_item_available(item) else None
+    return parse_number(item.get("value")) if item and galevo_item_available(item) else None
 
 
 def controller_system_type(response: Any) -> int | None:
     """Return a valid family code from the vendor Features envelope."""
     data = response.get("data", response) if isinstance(response, dict) else None
     plant = data.get("plant") if isinstance(data, dict) else None
-    family = _number(plant.get("systemType")) if isinstance(plant, dict) else None
+    family = parse_number(plant.get("systemType")) if isinstance(plant, dict) else None
     return int(family) if family is not None and family.is_integer() else None
 
 
@@ -415,7 +415,7 @@ def galevo_item_writable(item: dict[str, Any]) -> bool:
     return (
         galevo_item_available(item)
         and not _galevo_item_read_only(item)
-        and (isinstance(value, bool) or _number(value) is not None)
+        and (isinstance(value, bool) or parse_number(value) is not None)
     )
 
 
@@ -430,9 +430,9 @@ def _galevo_numeric(item: dict[str, Any] | None) -> NumericVariable:
         return NumericVariable(value=None)
     return NumericVariable(
         value=_galevo_value(item),
-        minimum=_number(item.get("min")),
-        maximum=_number(item.get("max")),
-        step=_number(item.get("step")),
+        minimum=parse_number(item.get("min")),
+        maximum=parse_number(item.get("max")),
+        step=parse_number(item.get("step")),
         read_only=_galevo_item_read_only(item),
     )
 
@@ -465,7 +465,7 @@ def _galevo_select(
     labels = item.get("optTexts")
     if isinstance(allowed, list):
         for index, option_value in enumerate(allowed):
-            option = _number(option_value)
+            option = parse_number(option_value)
             if option is None or not option.is_integer():
                 continue
             raw_int = int(option)
@@ -518,7 +518,7 @@ class BsbHoliday:
         end = parse_first("toAsIso", "to", "end", "toAsEpoch")
         if start is None or end is None or end < start:
             return None
-        parsed_index = _number(raw.get("index"))
+        parsed_index = parse_number(raw.get("index"))
         return cls(
             index=int(parsed_index) if parsed_index is not None else None,
             start=start,
@@ -609,11 +609,11 @@ class PlantState:
     def parse(cls, raw: dict[str, Any]) -> PlantState:
         return cls(
             raw=raw,
-            outside_temperature=_number(_first(raw, "outsideTemp", "outTemp")),
+            outside_temperature=parse_number(_first(raw, "outsideTemp", "outTemp")),
             heat_pump_on=_boolean(_first(raw, "heatPumpOn", "hpOn")),
             flame_on=_boolean(_first(raw, "flameSensor", "flame")),
             dhw_enabled=_boolean(raw.get("dhwEnabled")),
-            dhw_current_temperature=_number(_first(raw, "dhwStorageTemp", "dhwTemp")),
+            dhw_current_temperature=parse_number(_first(raw, "dhwStorageTemp", "dhwTemp")),
             outside_temperature_error=_boolean(raw.get("outsideTempError")),
             dhw_temperature_error=_boolean(raw.get("dhwStorageTempError")),
             has_outside_temperature_probe=_boolean(raw.get("hasOutsideTempProbe")),
@@ -734,12 +734,12 @@ class ZoneState:
             cooling_reduced_temperature=NumericVariable.parse(
                 _first(raw, "coolReducedTemp", "coolRedTemp", default={})
             ),
-            heating_protection_temperature=_number(raw.get("chProtectionTemp")),
-            cooling_protection_temperature=_number(raw.get("coolProtectionTemp")),
-            heating_holiday_temperature=_number(raw.get("chHolidayTemp")),
-            cooling_holiday_temperature=_number(raw.get("coolHolidayTemp")),
-            desired_temperature=_number(raw.get("desiredRoomTemp")),
-            room_temperature=_number(raw.get("roomTemp")),
+            heating_protection_temperature=parse_number(raw.get("chProtectionTemp")),
+            cooling_protection_temperature=parse_number(raw.get("coolProtectionTemp")),
+            heating_holiday_temperature=parse_number(raw.get("chHolidayTemp")),
+            cooling_holiday_temperature=parse_number(raw.get("coolHolidayTemp")),
+            desired_temperature=parse_number(raw.get("desiredRoomTemp")),
+            room_temperature=parse_number(raw.get("roomTemp")),
             room_temperature_error=_boolean(raw.get("roomTempError")),
             has_room_sensor=_boolean(raw.get("hasRoomSensor")),
             use_reduced_operation_mode_on_holiday=_boolean(
@@ -786,8 +786,8 @@ class ZoneState:
         )
         has_room_sensor = _boolean((feature_zone or {}).get("roomSens"))
         room_temperature = (
-            _number(raw.get("room"))
-            if _number(raw.get("room")) not in (None, 0.0)
+            parse_number(raw.get("room"))
+            if parse_number(raw.get("room")) not in (None, 0.0)
             else _galevo_value(_galevo_item(items, "ZoneMeasuredTemp", number))
         )
         if has_room_sensor is False:
@@ -809,12 +809,12 @@ class ZoneState:
             cooling_reduced_temperature=_galevo_numeric(
                 _galevo_item(items, "ZoneEconomyCoolingTemp", number)
             ),
-            heating_protection_temperature=_number(raw.get("antiFreezeTemp"))
+            heating_protection_temperature=parse_number(raw.get("antiFreezeTemp"))
             or _galevo_value(_galevo_item(items, "ZoneAntiFreezeTemp", number)),
             cooling_protection_temperature=None,
             heating_holiday_temperature=None,
             cooling_holiday_temperature=None,
-            desired_temperature=_number(raw.get("desired"))
+            desired_temperature=parse_number(raw.get("desired"))
             if raw.get("desired") is not None
             else _galevo_value(_galevo_item(items, "ZoneDesiredTemp", number)),
             room_temperature=room_temperature,

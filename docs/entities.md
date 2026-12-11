@@ -225,6 +225,7 @@ These appear under Sensors and are enabled by default.
 | Domestic hot water temperature | `sensor.<device>_domestic_hot_water_temperature` | °C | Reading or DHW-probe capability exists |
 | Domestic hot water operation | `sensor.<device>_domestic_hot_water_operation` | — | Galevo reports the current hot-water mode |
 | Domestic hot water target temperature | `sensor.<device>_domestic_hot_water_target_temperature` | °C | Galevo reports the target for the current mode |
+| Domestic hot water scheduled period | `sensor.<device>_dhw_scheduled_period` | — | Galevo Time Based mode and weekly program are available |
 | Plant mode status | `sensor.<device>_plant_mode_status` | — | Galevo returns `PlantMode` |
 | Heating circuit pressure | `sensor.<device>_heating_circuit_pressure` | bar | System data or BSB pressure fallback is supported |
 | Heating circuit flow temperature | `sensor.<device>_heating_circuit_flow_temperature` | °C | System data or an EM20 fallback is available |
@@ -247,6 +248,25 @@ availability flag confirms support. Home Assistant remembers confirmed readings 
 restarts. On upgrade, a registry entry created by an older release keeps its entity ID
 and customizations. Automatic card matching uses it again once the gateway confirms
 the reading. An explicitly selected source stays assigned during a data outage.
+
+**Domestic hot water scheduled period** is a Galevo reading with the states **Comfort** and
+**Reduced**. In Time Based mode the sensor mirrors the controller's weekly hot-water
+program: inside the program's comfort windows the controller heats toward the comfort
+setpoint, outside them toward the reduced one. The reported `DhwTemp` target cannot be used
+for this distinction — it was observed constant at the comfort value through overnight
+economy windows even while the tank was left to cool. The sensor mirrors the timetable
+only: a manual boost during a reduced window still reads **Reduced** here and shows on the
+existing boost entity, and Always-active mode has no schedule at all because it carries its
+own writable target. The sensor is unavailable in Always-active mode, while hot water is
+disabled, while the mode item is missing or invalid, or while the weekly program has not
+been fetched. A structurally unusable program — degraded plan shapes, fractional or
+undocumented levels, slice starts outside the day — is rejected as a whole rather than
+partially trusted and recovers when a valid revision arrives. The state flips locally
+exactly at each program window boundary without waiting for the next poll and without
+extra gateway requests, across midnight and daylight-saving transitions; a revised program
+propagates with the slow discovery refresh and re-arms the next transition. Times are
+evaluated in Home Assistant's configured time zone, which the plant clock is expected to
+share.
 
 ## BSB live generator readings
 
