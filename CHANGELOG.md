@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.11
+
+- Add **Domestic hot water scheduled period** for Galevo gateways. In Time Based mode it shows **Comfort** or **Reduced** from the weekly program, including during a manual boost.
+- The sensor switches locally at schedule boundaries, including midnight and daylight-saving changes. Disabled hot water, Always active mode and unusable schedules make it unavailable. A valid schedule restores the reading automatically.
+
 ## 0.5.10
 
 - The Flow card now shows **Running** or **Idle** under **Heat pump**. Under **Hot water**, it shows **Output on (Q3)**, **Output off (Q3)**, or **Output unknown (Q3)**. English, German, and French use the shorter subtitles.
