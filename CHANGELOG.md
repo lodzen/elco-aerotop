@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b2
+
+- Identify restricted optional services and retry repeated HTTP 403 responses after seven days. Report out-of-service meter readings separately from valid zeroes.
+- Add a one-time, read-only meter configuration check for confirmed BSB heat pumps. Results appear in integration diagnostics.
+- Add optional external power and electricity readings to the Flow card editor. Existing cards keep their layout until a source is selected.
+
 ## 0.5.16b1
 
 - Retry BSB lines 3110, 3113 and 3116 individually when Remocon rejects the combined read with HTTP 500. Keep usable readings independent and periodically retry the batch.

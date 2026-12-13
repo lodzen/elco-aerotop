@@ -7,6 +7,7 @@
     "holiday_description": "Ferienzeitraum des ELCO-BSB-Heizkreises"
   },
   "exceptions": {
+    "meter_check_busy": { "message": "Die Zählerprüfung läuft oder ist pausiert. Bitte mindestens 15 Minuten zwischen Prüfungen warten und die Verfügbarkeit des Gateways prüfen." },
     "target_required": { "message": "Eine Solltemperatur ist erforderlich" },
     "season_unavailable": { "message": "Remocon hat die aktuelle Betriebsjahreszeit nicht gemeldet" },
     "select_direct_mode": { "message": "Wähle Komfort oder Reduziert, bevor du den Thermostat änderst" },
@@ -90,6 +91,7 @@
       "zone_room_temperature_error": { "name": "Zone {zone} – Störung des Raumtemperaturfühlers" }
     },
     "button": {
+      "check_metering": { "name": "Zählereinstellungen für die Diagnose auslesen" },
       "refresh": { "name": "Aktualisieren" },
       "zone_cancel_holiday": { "name": "Zone {zone} – Ferienbetrieb beenden" }
     },

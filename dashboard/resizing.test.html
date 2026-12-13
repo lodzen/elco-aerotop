@@ -30,6 +30,8 @@ async function run(){
     entities[id]={entity_id:id,unique_id:"fixture_"+key,platform:"elco_aerotop",device_id:"example"};
     states[id]={state:String(value),attributes:{unit_of_measurement:"°C",temperature:48}};
   }
+  states["sensor.meter_w"]={state:"2110",attributes:{device_class:"power",unit_of_measurement:"W"}};
+  states["sensor.meter_kwh"]={state:"123456.78",attributes:{device_class:"energy",unit_of_measurement:"kWh",state_class:"total"}};
   const hass={entities,states,connection:{connected:true},callWS:async()=>entities};
   card.setConfig({device_id:"example"});card.hass=hass;
   await wait();
@@ -157,6 +159,31 @@ async function run(){
             check(root.activeElement===button,"restore keyboard focus");
           }
         }catch(e){errors.push([w,h,layout,size,e.message].join(" / "))}
+      }
+    }
+    for(const language of ["en","de","fr"]){
+      for(const rows of [5,"auto"]){
+        card.style.setProperty("--row-size",5);
+        const meters=root.querySelector(".meters");
+        const entities={meterPower:"sensor.meter_w",meterEnergy:"sensor.meter_kwh"};
+        card.setConfig({device_id:"example",entities,grid_options:{rows}});
+        card.hass={...hass,language};
+        for(let i=0;i<5;i++)await wait();
+        cases++;
+        try{
+          const box=card.stage.getBoundingClientRect();
+          check(!meters.hidden && meters.textContent.includes("2110") && meters.textContent.includes("123456.78"),"missing meter values");
+          check(meters.scrollWidth<=meters.clientWidth+1 && box.right<=w+1,"meter overflow");
+          check(rows==="auto" || box.height<=314,"meter height "+box.height);
+          const power=meters.querySelector("[data-field=meterPower]");
+          opened=null;power.click();check(opened==="sensor.meter_w","meter more info");
+          card.setConfig({device_id:"example",entities:{meterPower:entities.meterPower}});
+          check(meters.lastElementChild.hidden && !meters.firstElementChild.hidden,"single meter");
+          card.hass={...hass,states:{...states,"sensor.meter_w":undefined},language};
+          check(!power.textContent.includes("2110"),"stale meter");
+          card.setConfig({device_id:"example"});
+          check(meters.hidden,"unconfigured meter footer");
+        }catch(e){errors.push([w,language,rows,e.message].join(" / "))}
       }
     }
     result.textContent=cases+" layouts checked";

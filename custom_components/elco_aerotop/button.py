@@ -1,4 +1,4 @@
-"""Current-holiday cancellation buttons for ELCO Aerotop."""
+"""Read-only diagnostic requests and holiday buttons for ELCO Aerotop."""
 
 from __future__ import annotations
 
@@ -27,6 +27,20 @@ class ElcoRefreshButton(ElcoAerotopEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Fetch fresh data from the gateway right now."""
         await self.coordinator.async_request_refresh()
+
+
+class ElcoMeterCheckButton(ElcoAerotopEntity, ButtonEntity):
+    """Request a read-only check for the next diagnostics download."""
+
+    _attr_icon = "mdi:meter-electric-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
+        super().__init__(coordinator, "check_metering")
+
+    @override
+    async def async_press(self) -> None:
+        self.coordinator.start_meter_check()
 
 
 class ElcoCancelHolidayButton(ElcoAerotopEntity, ButtonEntity):
@@ -67,6 +81,7 @@ def _create_entities(
     async_add_entities(
         [
             ElcoRefreshButton(coordinator),
+            *([ElcoMeterCheckButton(coordinator)] if coordinator.supports_meter_check else []),
             *(
                 ElcoCancelHolidayButton(coordinator, zone_number)
                 for zone_number, zone in coordinator.data.zones.items()

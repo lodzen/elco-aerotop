@@ -9,13 +9,18 @@ template.innerHTML = `<style>
    920:500 diagram together with its labels. Auto-height cards use their full width. */
 .stage[data-fixed-rows]{
   --slot-height:calc(var(--row-size, 1000) * (var(--row-height,56px) + var(--row-gap,8px)) - var(--row-gap,8px));
-  width:min(100%,max(1px,calc((var(--slot-height) - var(--header-height,0px) - var(--notice-height,0px) - 2px) / .54)));
+  width:min(100%,max(1px,calc((var(--slot-height) - var(--header-height,0px) - var(--notice-height,0px) - var(--meter-height,0px) - 2px) / .54)));
   margin-inline:auto
 }
 h3{color:var(--elco-ui-ink,#f1f5f6)}
 .card{--card-inset:2.7cqw;display:grid;grid-template-columns:minmax(0,1fr);row-gap:var(--card-inset);background-color:var(--elco-ui-panel,#172832);padding:0 var(--card-inset) var(--card-inset)}
 .card-readings{display:flex;flex-wrap:wrap;align-items:center;--action-gap:4px;gap:2px var(--action-gap);padding:var(--ha-space-3,12px) 0 6px;border-bottom:1px solid var(--elco-header-line,var(--elco-ui-line,#50636a));color:var(--elco-header-ink,var(--elco-ui-muted,#bacbd1))}
 .card-readings{container-type:inline-size;position:relative}
+.meters{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.3em 1em;
+  margin-block-start:calc(-1 * var(--card-inset));padding-block-start:var(--card-inset);
+  color:var(--elco-ui-muted,#bacbd1);font-size:var(--detail);font-variant-numeric:tabular-nums}
+.meters>span{display:flex;gap:.5em;align-items:baseline;flex-wrap:wrap;min-width:0}
+.meters [data-field]{color:var(--elco-ui-ink,#f1f5f6);font-weight:600;overflow-wrap:anywhere}
 .card-readings:has(>.fullscreen-button:not([hidden]))::after{content:"";font-size:var(--detail);flex:0 0 calc(max(12px,.875em) + .875em + .083333em);height:0}
 .expanded-view .stage{width:100%;margin:auto}
 dialog.expanded-view{width:min(95vw,1024px);max-height:90dvh;padding:0;border:0;border-radius:var(--ha-card-border-radius,12px);background:var(--card-background-color,Canvas);color:var(--primary-text-color,CanvasText)}
@@ -173,6 +178,10 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 <button type="button" class="copy maintenance-row" data-option="maintenance" aria-haspopup="dialog" hidden><span class="label" data-i="maintenance"></span><span class="label summary" data-field="maintenanceSummary"></span></button>
 <section class="copy heatcopy"><h3><button type="button" class="control-heading" data-control="thermostat" data-i="hc" disabled></button></h3><span class="state" data-field="heat"></span><div class="readblock" data-source="circuit"><div class="label hot" data-i="flow"></div><div class="reading" data-field="circuit"></div></div><span class="secondary" data-option="targets" data-field="hkTarget" data-source="hkTarget"></span><span class="secondary" data-option="targets" data-field="roomTarget" data-source="roomTarget"></span></section>
 <section class="copy tankcopy"><h3><button type="button" class="control-heading" data-control="waterHeater" data-i="dhw" disabled></button></h3><span class="state" data-field="tank"></span><div class="readblock" data-source="water"><div class="reading" data-field="water"></div></div><span class="secondary" data-option="targets" data-field="waterTarget" data-source="waterTarget"></span></section>
+</div>
+<div class="meters" data-option="meters" hidden>
+  <span data-option="meterPower"><span data-i="meterPower"></span><span data-field="meterPower"></span></span>
+  <span data-option="meterEnergy"><span data-i="meterEnergy"></span><span data-field="meterEnergy"></span></span>
 </div></ha-card>
 <ha-dialog class="maintenance-details"></ha-dialog>
 <dialog class="maintenance-details" aria-labelledby="maintenance-title"><header><strong id="maintenance-title" data-i="maintenance"></strong><form method="dialog"><button type="submit" data-i="close"></button></form></header>
@@ -194,6 +203,10 @@ const CARD_MESSAGES = {
     appearance: "Diagram appearance",
     headerControls: "Header and controls",
     visibleReadings: "Readings and maintenance",
+    meters: "External electricity meter",
+    meterPower: "Electrical power",
+    meterEnergy: "Meter reading",
+    meterHelp: "Choose the heat pump’s own power or energy sensor. The readings are independent of Remocon and keep their original units.",
     mapHelp: "The card matches entities automatically. Clear a selection to restore the automatic match.",
     choose: "Select an ELCO device in the card editor.",
     missingDevice: "The selected device is unavailable.",
@@ -310,6 +323,10 @@ const CARD_MESSAGES = {
     appearance: "Diagrammdarstellung",
     headerControls: "Kopfzeile und Bedienelemente",
     visibleReadings: "Messwerte und Wartung",
+    meters: "Externer Stromzähler",
+    meterPower: "Elektrische Leistung",
+    meterEnergy: "Zählerstand",
+    meterHelp: "Leistungs- oder Energiesensor der Wärmepumpe wählen. Die Messwerte stammen direkt vom Zähler und behalten ihre Einheit.",
     mapHelp: "Die Karte ordnet Entitäten automatisch zu. Leere eine Auswahl, um die automatische Zuordnung wiederherzustellen.",
     choose: "Bitte im Karteneditor ein ELCO-Gerät auswählen.",
     missingDevice: "Das ausgewählte Gerät ist nicht verfügbar.",
@@ -426,6 +443,10 @@ const CARD_MESSAGES = {
     appearance: "Aspect du schéma",
     headerControls: "En-tête et commandes",
     visibleReadings: "Mesures et entretien",
+    meters: "Compteur électrique externe",
+    meterPower: "Puissance électrique",
+    meterEnergy: "Index du compteur",
+    meterHelp: "Choisissez le capteur de puissance ou d’énergie de la pompe à chaleur. Les mesures sont indépendantes de Remocon et conservent leur unité.",
     mapHelp: "La carte associe les entités automatiquement. Effacez une sélection pour rétablir l’association automatique.",
     choose: "Sélectionnez un appareil ELCO dans l’éditeur de carte.",
     missingDevice: "L’appareil sélectionné est indisponible.",
@@ -578,7 +599,9 @@ const SOURCES = {
   updated:["sensor:last_successful_update"], refresh:["button:refresh"],
   code1:["sensor:maintenance_code_1"], priority1:["sensor:maintenance_priority_1"],
   code2:["sensor:maintenance_code_2"], priority2:["sensor:maintenance_priority_2"],
+  meterPower:[], meterEnergy:[],
 };
+const METERS = ["meterPower","meterEnergy"];
 const MEASUREMENTS = ["outside","supply","returnTemp","wpTarget","circuit","hkTarget","roomTarget","water","waterTarget"];
 const STATUS = ["controller","run","heat","request","q3","mode","cool","online"];
 const registryCache = new WeakMap();
@@ -684,6 +707,19 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+function meterReading(hass,binding,role) {
+  const reading=sample(hass,binding);
+  if(!reading || hass.connection?.connected===false || !binding.id.startsWith("sensor."))return null;
+  const {entity,value}=reading;
+  const {device_class:kind,unit_of_measurement:unit,state_class:stateClass}=entity.attributes||{};
+  if(role==="meterPower"){
+    if(kind!=="power" || !["W","kW","MW"].includes(unit))return null;
+  }else if(kind!=="energy" || !["Wh","kWh","MWh","GWh"].includes(unit) ||
+      (stateClass && !["total","total_increasing"].includes(stateClass)))return null;
+  if(!/^[+\-]?(?:\d+\.?\d*|\.\d+)(?:e[+\-]?\d+)?$/i.test(String(value)) ||
+     !Number.isFinite(Number(value)) || Number(value)<0)return null;
+  return hass.formatEntityState?.(entity) ?? String(value)+" "+unit;
 }
 function maintenanceStatus(hass, sources, stop) {
   const readings = {};
@@ -894,6 +930,7 @@ class ElcoHeatPumpCard extends DeviceView {
     root.append(template.content.cloneNode(true));
     this.board=root.querySelector(".board");
     this.stage=root.querySelector(".stage");
+    this.meters=root.querySelector(".meters");
     this.notice=root.querySelector(".notice");
     this.updateTime=root.querySelector("ha-relative-time");
     this.missingTime=root.querySelector(".missing-time");
@@ -944,7 +981,8 @@ class ElcoHeatPumpCard extends DeviceView {
           const target=entry.target;
           if(target===label)continue;
           const height=target.hidden?0:target.getBoundingClientRect().height;
-          this.stage.style.setProperty(target===this.notice?"--notice-height":"--header-height",height+"px");
+          const dimension=target===this.notice?"--notice-height":target===this.meters?"--meter-height":"--header-height";
+          this.stage.style.setProperty(dimension,height+"px");
         }
         if(!label.getBoundingClientRect().width)return;
         const ctx=document.createElement("canvas").getContext("2d");
@@ -956,6 +994,7 @@ class ElcoHeatPumpCard extends DeviceView {
       });
       this._observer.observe(label);
       this._observer.observe(this.shadowRoot.getElementById("top-bar"));
+      this._observer.observe(this.meters,{box:"border-box"});
       this._observer.observe(this.notice);
     }
   }
@@ -1035,6 +1074,8 @@ class ElcoHeatPumpCard extends DeviceView {
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
       maintenanceSummary:t(maintenance.summary),
+      meterPower:meterReading(hass,src.meterPower,"meterPower")??t("na"),
+      meterEnergy:meterReading(hass,src.meterEnergy,"meterEnergy")??t("na"),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
     const mode = !stop && numeric("roomTarget") !== null && roomMode(hass, src.thermostat);
@@ -1058,7 +1099,8 @@ class ElcoHeatPumpCard extends DeviceView {
     for(const el of this.labels) el.textContent=t(el.dataset.i);
     const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
       showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta && Boolean(src.supply) && Boolean(src.returnTemp),
-      maintenance:cfg.show_maintenance && maintenance.available};
+      maintenance:cfg.show_maintenance && maintenance.available,
+      meters:Boolean(src.meterPower||src.meterEnergy),meterPower:Boolean(src.meterPower),meterEnergy:Boolean(src.meterEnergy)};
     // Readings no entity on this plant can ever fill turn invisible but keep
     // their space, so every other reading stays at its usual position; values
     // that are mapped but momentarily unavailable keep their row and show N/A.
@@ -1160,7 +1202,7 @@ class ElcoHeatPumpEditor extends DeviceView {
     const config={...this._config};
     const entities={...config.entities};
     for(const key of Object.keys(OPTIONS))config[key]=data[key];
-    for(const role of [...MEASUREMENTS,...STATUS,"freshness"]){
+    for(const role of [...MEASUREMENTS,...STATUS,...METERS,"freshness"]){
       if(data[role])entities[role]=data[role];else delete entities[role];
     }
     if(data.device_id!==this._sourceDevice){
@@ -1210,6 +1252,9 @@ class ElcoHeatPumpEditor extends DeviceView {
         panel("visibleReadings","mdi:thermometer",switches(["show_targets","show_delta","show_maintenance"])),
         panel("readings","mdi:thermometer-lines",sources(MEASUREMENTS)),
         panel("activity","mdi:pulse",activity),
+        panel("meters","mdi:meter-electric-outline",METERS.map(name=>({name,selector:{entity:{filter:{
+          domain:"sensor",device_class:name==="meterPower"?"power":"energy"
+        }}}}))),
       ];
       this.form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name==="q3" && estimated?"estimatedSource":field.name);
     }
@@ -1226,13 +1271,14 @@ class ElcoHeatPumpEditor extends DeviceView {
       if(value)state=binding.attr?String(value.value):hass.formatEntityState?.(entity)??String(value.value);
       descriptions[role]=(entity?.attributes.friendly_name || binding.id)+" · "+state;
     }
-    const roles=[...MEASUREMENTS,...STATUS];
+    const roles=[...MEASUREMENTS,...STATUS,...METERS];
     const helpKey=JSON.stringify([language,descriptions,notice]);
     if(this._helpKey!==helpKey){
       this.form.computeHelper=field=>{
         if(field.name==="device_id")return notice && notice!=="loading"?t(notice):"";
         if(field.name==="readings" || field.name==="activity")return t("mapHelp");
         if(field.name==="freshness")return t("freshHelp");
+        if(field.name==="meters")return t("meterHelp");
         if(field.name==="mode" && !descriptions.mode)return t("optionalMode");
         if(roles.includes(field.name))return descriptions[field.name]||t("unmapped");
         return "";

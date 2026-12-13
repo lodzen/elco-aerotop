@@ -143,6 +143,12 @@ for the optional cumulative readings and diagnostic beta recovery behavior. On B
 the beta can recover individual readings when the combined energy request returns HTTP 500.
 It also pauses repeatedly failing optional requests without changing the configured poll interval.
 
+On BSB heat pumps, **Read meter settings for diagnostics** runs a one-time, read-only
+[meter configuration check](docs/entities.md#read-meter-settings-for-diagnostics).
+For a separate electricity meter, select the existing Home Assistant sensors under
+[External electricity meter](docs/flow-card.md#external-electricity-meter) in the Flow card editor.
+Both features are optional. Existing dashboards and Energy statistics stay unchanged.
+
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a
 value. This includes gateway online state, overall plant status, appliance model and serial,
 plant name and location, gateway serial, and gateway version. BSB also exposes plant owner and

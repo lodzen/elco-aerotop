@@ -82,7 +82,9 @@ async def test_rejected_batch_isolated_and_rechecked_without_stale_readings(hass
     assert reads == [batch]
     assert _entity_id(hass, "cumulative_energy_input")
     assert _entity_id(hass, "accumulated_performance_factor")
-    assert "bsb_points:cumulative_energy:3113" not in coordinator.data.discovery.probe_status
+    assert (
+        coordinator.data.discovery.probe_status["bsb_points:cumulative_energy:3113"] == "available"
+    )
 
 
 async def test_rejected_reads_cool_down_independently(hass, monkeypatch):
@@ -109,11 +111,39 @@ async def test_rejected_reads_cool_down_independently(hass, monkeypatch):
     assert reads == []
     assert api.async_get_bsb_boiler_data.await_count == 2
     status = coordinator.data.discovery.probe_status
-    assert status["bsb_boiler_data"] == "backoff:http_403"
+    assert status["bsb_boiler_data"] == "backoff:restricted:http_403"
     assert status["bsb_points:plant_pressure"] == "backoff:http_500"
     assert status["bsb_points:cumulative_energy"] == "backoff:http_500"
     assert status["maintenance"] == "available"
     assert coordinator.last_update_success
+
+
+async def test_empty_energy_readings_do_not_count_as_recovered(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    heat, energy, factor = BSB_METERING_GROUPS["cumulative_energy"].values()
+    reads = []
+
+    async def read(addresses):
+        if not set(addresses).intersection((heat, energy, factor)):
+            return {}
+        reads.append(addresses)
+        if addresses == (factor,):
+            return {factor: {"valueAsNumber": 0, "osv": True}}
+        raise ElcoResponseError("rejected", status=500)
+
+    api.async_get_bsb_points.side_effect = read
+    coordinator = await _start(hass, make_entry(hass))
+    prefix = "bsb_points:cumulative_energy"
+    status = coordinator.data.discovery.probe_status
+    assert status[prefix] == "unavailable:no_usable_points"
+    assert status[f"{prefix}:3116"] == "unavailable:out_of_service"
+    assert coordinator.data.discovery.bsb_points[factor]["osv"]
+    assert _entity_id(hass, "accumulated_performance_factor") is None
+    reads.clear()
+    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    assert not reads
+    assert coordinator.data.discovery.probe_status[f"{prefix}:3116"] == "backoff:out_of_service"
+    assert factor not in coordinator.data.discovery.bsb_points
 
 
 async def test_metering_is_opt_in_and_recovers_individual_readings(hass, monkeypatch):

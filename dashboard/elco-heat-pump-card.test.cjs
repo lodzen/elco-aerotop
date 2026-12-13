@@ -26,6 +26,44 @@ function fixture() {
   return {hass,sources,read:(cfg={})=>api.operation(hass,sources,cfg,Date.now())};
 }
 
+test("external meters keep units and reject wrong or unusable readings", () => {
+  const {meterReading}=vm.runInNewContext("({meterReading})",env);
+  const id="sensor.meter",binding={id},hass={states:{},connection:{connected:true}};
+  const read=(role,value,kind,unit,extra={})=>{
+    hass.states[id]=state(value,{device_class:kind,unit_of_measurement:unit,...extra});
+    return meterReading(hass,binding,role);
+  };
+  assert.equal(meterReading(hass,binding,"meterEnergy"),null);
+  assert.equal(read("meterPower","0","power","W"),"0 W");
+  assert.equal(read("meterPower","1.45","power","kW"),"1.45 kW");
+  assert.equal(read("meterEnergy","0","energy","kWh",{state_class:"total_increasing"}),"0 kWh");
+  assert.equal(read("meterEnergy","1","energy","MWh",{state_class:"total"}),"1 MWh");
+  assert.equal(read("meterEnergy","3","energy","kWh",{state_class:"measurement"}),null);
+  for(const bad of ["unknown","unavailable","NaN","-1","1e999","4 W","0x20","",true]){
+    assert.equal(read("meterPower",bad,"power","W"),null);
+  }
+  assert.equal(read("meterPower","15","power","W",{restored:true}),null);
+  assert.equal(read("meterPower","15","energy","kWh"),null);
+  assert.equal(read("meterEnergy","15","energy","W"),null);
+  hass.formatEntityState=entity=>entity.state.replace(".",",")+" kWh";
+  assert.equal(read("meterEnergy","32.56","energy","kWh"),"32,56 kWh");
+  hass.connection.connected=false;
+  assert.equal(read("meterPower","3","power","W"),null);
+});
+
+test("meter readings are explicit and cannot affect a route or temperature",()=>{
+  const {hass,sources,read}=fixture();
+  const before=read();
+  const entities={meterPower:"sensor.dedicated_power",meterEnergy:"sensor.dedicated_energy"};
+  const auto=api.resolveSources([],{},1);
+  assert.equal(auto.meterEnergy,undefined);
+  Object.assign(sources,api.resolveSources([],{entities},1));
+  assert.equal(sources.meterEnergy.id,entities.meterEnergy);
+  hass.states[entities.meterPower]=state("4000",{device_class:"power",unit_of_measurement:"W"});
+  hass.states[entities.meterEnergy]=state("12",{device_class:"energy",unit_of_measurement:"kWh"});
+  assert.deepEqual(read(),before);
+});
+
 test("tile subtitles describe the state in each supported language", () => {
   const {translator} = vm.runInNewContext("({translator})", env);
   const keys = ["running", "idle", "qOn", "qOff", "qUnknown"];
@@ -331,7 +369,7 @@ test("native editor groups every display option once and preserves existing sett
     assert.equal(form.computeHelper({name:"device_id"}),helper);
   }
   editor._sources={};
-  assert.deepEqual(Array.from(schema,f=>f.name),["device_id","zone","layout","appearance","headerControls","visibleReadings","readings","activity"]);
+  assert.deepEqual(Array.from(schema,f=>f.name),["device_id","zone","layout","appearance","headerControls","visibleReadings","readings","activity","meters"]);
   assert.equal(schema[0].selector.device.filter.integration,"elco_aerotop");
   const groups=schema.slice(3);
   assert.ok(groups.every(panel=>panel.type==="expandable" && panel.flatten));
@@ -344,6 +382,9 @@ test("native editor groups every display option once and preserves existing sett
   assert.equal(form.data.pump_symbol,"clean_horizon");
   assert.ok(groups[3].schema[0].selector.entity.filter.domain.includes("sensor"));
   assert.equal(groups[4].schema.at(-1).name,"stale_minutes");
+  assert.deepEqual(names(groups[5]),["meterPower","meterEnergy"]);
+  assert.equal(groups[5].schema[0].selector.entity.filter.device_class,"power");
+  assert.equal(groups[5].schema[1].selector.entity.filter.device_class,"energy");
   editor.draw("");assert.equal(form.schema,schema);
   editor._hass.language="de";editor.draw("");
   assert.equal(form.computeLabel(form.schema[3]),"Diagrammdarstellung");
@@ -355,6 +396,11 @@ test("native editor groups every display option once and preserves existing sett
   editor.setConfig=value=>{saved=value};
   editor.dispatchEvent=()=>{};
   const edit=changes=>editor.changed({stopPropagation(){},detail:{value:{...form.data,...changes}}});
+  edit({meterPower:"sensor.external_power",meterEnergy:"sensor.external_energy"});
+  assert.equal(saved.entities.meterPower,"sensor.external_power");
+  assert.equal(saved.entities.meterEnergy,"sensor.external_energy");
+  edit({meterPower:"sensor.external_power",device_id:"other"});
+  assert.equal(saved.entities,undefined);
   edit({show_maintenance:false});
   assert.equal(saved.show_maintenance,false);assert.equal(saved.show_delta,false);assert.equal(saved.show_refresh,true);
   assert.equal(saved.layout,"justHeat");assert.equal(saved.pump_symbol,"clean_horizon");assert.equal(saved.palette,"dark");
@@ -365,7 +411,7 @@ test("native editor groups every display option once and preserves existing sett
   edit({freshness:undefined});assert.equal(saved.entities.freshness,undefined);assert.equal(saved.stale_minutes,undefined);
   editor._zones=[2];editor._config={...api.OPTIONS};editor.draw("");
   assert.equal(form.schema.some(f=>f.name==="zone"),false);
-  assert.equal(form.schema.at(-1).schema.some(f=>f.name==="stale_minutes"),false);
+  assert.equal(form.schema.find(f=>f.name==="activity").schema.some(f=>f.name==="stale_minutes"),false);
   edit({animate:false});assert.equal(saved.device_id,undefined);assert.equal(saved.zone,undefined);
 });
 

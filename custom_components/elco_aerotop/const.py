@@ -163,6 +163,17 @@ BSB_LIVE_POINTS: Final = {
     "heat_pump_water_flow_rate": "332559",  # 8460
 }
 
+# Explicit diagnostic request only. Never include these in automatic discovery or writes.
+# See docs/protocol.md for the pinned catalogue and the excluded controller variants.
+BSB_METER_CONFIGURATION: Final = {
+    "3090": "331912",  # 0x053D1088, heat pulse source
+    "3095": "332471",  # 0x053D12B7, flow sensor source
+    "3097": "331916",  # 0x053D108C, heating flow setting
+    "3098": "331917",  # 0x053D108D, DHW flow setting
+    "3100": "331918",  # 0x053D108E, energy pulse source
+    "3109": "332472",  # 0x053D12B8, backup heater accounting
+}
+
 # Candidate Remocon addresses from the audited BSB-LAN catalogue. Keep these
 # optional counter groups apart from live diagnostics and from each other.
 BSB_METERING_GROUPS: Final = {

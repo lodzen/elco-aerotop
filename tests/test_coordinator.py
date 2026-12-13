@@ -813,7 +813,6 @@ async def test_optional_discovery_aborts_on_connection_failure() -> None:
 @pytest.mark.parametrize(
     ("error", "reason"),
     [
-        (ElcoAuthenticationError("private", reason="http_403"), "http_403"),
         (ElcoAuthenticationError("private", reason="http_401"), "http_401"),
         (ElcoAuthenticationError("private", reason="login_page"), "login_page"),
         (ElcoResponseError("private", status=500), "http_500"),
@@ -835,6 +834,27 @@ async def test_optional_backoff_recovers_without_affecting_other_reads(error, re
     assert await probe("maintenance", request, status) == {"ok": True}
     assert "maintenance" not in coordinator._probe_failures
     assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["maintenance", "automated_monitoring", "bsb_boiler_data"])
+async def test_repeated_service_restriction_expires_and_clears_on_success(name):
+    coordinator = _coordinator()
+    denied = ElcoAuthenticationError("private", reason="http_403")
+    request = AsyncMock(side_effect=[denied, denied, {"ok": True}])
+    status = {}
+    probe = coordinator._async_serialized_optional_probe
+    for _ in range(2):
+        assert await probe(name, request, status) is None
+        assert status[name] == "restricted:http_403"
+    assert await probe(name, request, status) is None
+    assert status[name] == "backoff:restricted:http_403"
+    assert request.await_count == 2
+    reason, until = coordinator._probe_failures[name]
+    assert 604790 < until - asyncio.get_running_loop().time() <= 604800
+    assert not coordinator._gateway_backoff()
+    coordinator._probe_failures[name] = (reason, 0)
+    assert await probe(name, request, status) == {"ok": True}
+    assert name not in coordinator._probe_failures
 
 
 @pytest.mark.parametrize(

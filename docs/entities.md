@@ -296,6 +296,22 @@ by Remocon. Siemens documents that instantaneous COP may come from the metering 
 configured manufacturer performance curve. The flag checks the sample for these two anomalies
 and does not identify a fault in the heat pump or establish which COP source the controller used.
 
+## Read meter settings for diagnostics
+
+On a confirmed BSB heat pump, open the ELCO device and press **Read meter settings for
+diagnostics** once. Download the integration diagnostics after the check finishes.
+The `metering_check` section shows whether the check is queued, running, completed or
+interrupted. If it is still running, download again later. A completed check can include
+unavailable lines. The report stays in memory until a new check, reload or restart.
+
+The check queues behind any initial discovery and reads up to six settings individually.
+Allow 15 minutes between checks. Commands and unloading can interrupt a check. No
+controller values are changed. See the [request list](protocol.md#meter-configuration-check)
+for the candidate mappings. Values are numeric codes or configured flow rates.
+An inactive input code of zero is different from a missing response. Configured flow
+does not establish the current water flow. Verify settings against the controller before
+using them for any calculation.
+
 ## BSB generator counters and metering
 
 These read-only diagnostics are disabled by default. A BSB heat pump registers each entity when
@@ -305,15 +321,20 @@ discovery, approximately once an hour. One unsupported group does not invalidate
 
 In the diagnostic beta, an HTTP 500 on the combined cumulative energy read triggers up to
 three individual requests. A server retry delay takes precedence. The integration checks
-responding lines hourly and pauses lines returning HTTP 500 or no matching point until
+usable lines hourly and pauses individual lines returning HTTP 500, an out-of-service flag or no matching point until
 it retries the combined request after 24 hours. An error on one line never supplies a zero
 or a previous reading. See `data.discovery.probe_status` in the entry diagnostics for
 `bsb_points:cumulative_energy` and individual results ending in `:3110`, `:3113` or `:3116`.
-An available response can still contain an invalid measurement.
+The beta reports `unavailable:out_of_service` for a disabled point and
+`unavailable:no_usable_points` when no returned cumulative reading passes validation.
+The separate `live_metering_quality` section describes the five live generator readings.
+Missing data alone cannot establish that the controller lacks a feature.
 
 Two consecutive matching failures on optional owner, boiler, cloud maintenance, monitoring
 or BSB pressure reads start a separate cooldown for that endpoint. HTTP 401 and login pages
-pause it for six hours. HTTP 403, 404, 500 and unexpected owner response types pause it for
+pause it for six hours. A 403 on boiler, maintenance or automated monitoring is marked
+`restricted:http_403`. A second consecutive 403 on that endpoint pauses it for seven days.
+Other 403, 404, 500 and unexpected owner response types pause the affected endpoint for
 24 hours. The next discovery after the delay checks again. Reloading the entry clears these
 in-memory delays. `backoff` means the request was skipped. The controller maintenance codes
 and primary pressure source remain independent of these checks.

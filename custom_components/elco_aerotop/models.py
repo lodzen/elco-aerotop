@@ -251,6 +251,14 @@ def bsb_live_number(point: Any, *, unit: str | None = None) -> float | None:
     return parse_number(value)
 
 
+def bsb_energy_value(point: Any, *, factor: bool) -> float | None:
+    """Apply the same quality checks to cumulative diagnostics and sensor states."""
+    value = bsb_live_number(point, unit=None if factor else "kWh")
+    if value is None or value < 0 or (factor and value > 10):
+        return None
+    return value
+
+
 def bsb_runtime_hours(point: Any) -> float | None:
     """Normalize BSB lines 8450, 8452 and 8456 to controller display hours."""
     rendered = point.get("valueAsString") if isinstance(point, dict) else None

@@ -12,8 +12,11 @@ issue.
 3. Store it in the `__formRequestVerificationToken` cookie.
 4. `POST /R2/Account/Login` as JSON with `email`, `password`, `rememberMe`, and `language`.
 
-Each Home Assistant config entry owns an isolated cookie session. A `401`, `403`, or login-page
-HTML response invalidates the session and causes one controlled reauthentication attempt.
+Each Home Assistant config entry owns an isolated cookie session. Core reads can
+reauthenticate once after HTTP 401, HTTP 403 or a login-page response. Optional service
+requests leave the core session intact. Repeated 403 responses on boiler, maintenance
+and automated monitoring cause a seven-day pause per endpoint. The status describes
+the response and makes no assumption about the account role or installed equipment.
 
 Mobile endpoints such as `menuItems` require an independent token.
 
@@ -113,6 +116,27 @@ confirms the displayed lines and units. It showed four measurements and dashes f
 8398. A side-by-side check of the released sensors on that gateway is still pending.
 Read Remocon's engineering values directly, without applying a raw bus scaling factor.
 No live power or flow address is included in the writable allowlist.
+
+### Meter configuration check
+
+Only the diagnostic button on a confirmed BSB heat pump requests the following points.
+Each request reads one address through `ReadDataPoints`. The table uses the pinned
+BSB-LAN encoding above. These candidates require confirmation on each controller.
+
+| Line | Catalogue command | Remocon address | Meaning |
+|---|---|---|---|
+| 3090 | `0x053D1088` | 331912 | Heat pulse input code |
+| 3095 | `0x053D12B7` | 332471 | Flow sensor input code |
+| 3097 | `0x053D108C` | 331916 | Configured heating flow, L/h |
+| 3098 | `0x053D108D` | 331917 | Configured hot-water flow, L/h |
+| 3100 | `0x053D108E` | 331918 | Energy pulse input code |
+| 3109 | `0x053D12B8` | 332472 | Electric heater accounting code |
+
+3108 has conflicting device-specific mappings. The pinned catalogue has no verified
+3197 mapping. Neither is requested. The check stops on authentication errors, server
+retry delays, transport failures and timeouts. An isolated HTTP 500 without a retry
+delay affects only that line. Results are diagnostic only. The six addresses are absent
+from both the polling groups and the writable allowlist.
 
 ### BSB generator counters and metering
 

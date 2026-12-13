@@ -52,6 +52,7 @@ from .galevo import (
 from .models import (
     ElcoData,
     NumericVariable,
+    bsb_energy_value,
     bsb_live_number,
     bsb_point_available,
     bsb_point_date,
@@ -238,16 +239,10 @@ class ElcoBsbMeteringSensor(ElcoAerotopEntity, SensorEntity):
         point = self.coordinator.data.discovery.bsb_points.get(self._address)
         if self.native_unit_of_measurement == UnitOfTime.HOURS:
             return bsb_runtime_hours(point)
-        value = bsb_live_number(point, unit=self.native_unit_of_measurement)
-        if value is None or value < 0:
-            return None
-        if self._is_factor:
-            # The RVS61 manual specifies 0–10. Leave out-of-range portal
-            # values in diagnostics without inferring a decimal scale.
-            return value if value <= 10 else None
         if self._is_start_count:
-            return int(value) if value.is_integer() else None
-        return value
+            value = bsb_live_number(point)
+            return int(value) if value is not None and value >= 0 and value.is_integer() else None
+        return bsb_energy_value(point, factor=self._is_factor)
 
     @property
     def available(self) -> bool:

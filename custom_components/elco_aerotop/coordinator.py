@@ -7,7 +7,7 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -36,6 +36,7 @@ from .const import (
     BSB_DISCOVERY_GROUPS,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
+    BSB_METER_CONFIGURATION,
     BSB_METERING_GROUPS,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
@@ -58,11 +59,14 @@ from .models import (
     NumericVariable,
     ReadOnlyDiscovery,
     SelectVariable,
+    bsb_energy_value,
     bsb_live_number,
+    bsb_point_available,
     controller_system_type,
     galevo_item_available,
     galevo_item_switch_value,
     galevo_item_writable,
+    parse_number,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
 
@@ -83,14 +87,60 @@ _ENERGY_LINES = {
     BSB_METERING_GROUPS["cumulative_energy"]["cumulative_energy_input"]: "3113",
     BSB_METERING_GROUPS["cumulative_energy"]["accumulated_performance_factor"]: "3116",
 }
-_OPTIONAL_BACKOFF_PROBES = {
-    "plant_user_data",
+_SERVICE_PROBES = {
     "bsb_boiler_data",
     "maintenance",
     "automated_monitoring",
+}
+_OPTIONAL_BACKOFF_PROBES = {
+    *_SERVICE_PROBES,
+    "plant_user_data",
     "bsb_points:plant_pressure",
 }
 _RECHECK_SECONDS = 24 * 3600
+
+
+def _point_problem(point: Any) -> str | None:
+    """Distinguish a missing record from a returned but unusable point."""
+    if point is None:
+        return "missing"
+    if isinstance(point, dict) and point.get("osv") is True:
+        return "out_of_service"
+    if not bsb_point_available(point):
+        return "controller_error"
+    return None
+
+
+def _meter_setting(line: str, point: Any) -> dict[str, Any]:
+    """Keep only numeric values. Never expose labels, response text or extra fields."""
+    if problem := _point_problem(point):
+        return {"status": problem}
+    value = parse_number(point.get("valueAsNumber"))
+    low, high = (10, 60000) if line in {"3097", "3098"} else (0, 255)
+    if value is None or not value.is_integer() or not low <= value <= high:
+        return {"status": "invalid_value"}
+    return {"status": "available", "value": int(value)}
+
+
+def _classify_energy(points: dict[str, Any], status: dict[str, str], *, individual: bool) -> None:
+    """Keep raw records while counting only readings HA can actually use."""
+    usable = 0
+    for address, line in _ENERGY_LINES.items():
+        key = f"{_ENERGY_PROBE}:{line}"
+        if individual and address not in points:
+            status.setdefault(key, "deferred:interrupted")
+            continue
+        point = points.get(address)
+        problem = _point_problem(point)
+        if not problem and bsb_energy_value(point, factor=line == "3116") is None:
+            problem = "invalid_value"
+        status[key] = f"unavailable:{problem}" if problem else "available"
+        usable += int(problem is None)
+    if not usable:
+        status[_ENERGY_PROBE] = "unavailable:no_usable_points"
+    else:
+        quality = "available" if usable == len(_ENERGY_LINES) else "partially_available"
+        status[_ENERGY_PROBE] = quality + (":individual" if individual else "")
 
 
 def _failure_reason(error: Exception) -> str:
@@ -176,6 +226,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._probe_failures: dict[str, tuple[str, float]] = {}
         self._energy_retry_at = 0.0
         self._energy_skipped: dict[str, str] = {}
+        self._meter_task: asyncio.Task[None] | None = None
+        self._meter_retry_at = 0.0
+        self.metering_check: dict[str, Any] = {"status": "not_requested"}
         self._gateway_retry_not_before = 0.0
         self.last_successful_update: datetime | None = None
         self._successful_update_listeners: set[Callable[[], None]] = set()
@@ -219,11 +272,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 result = await (awaitable if isinstance(awaitable, Awaitable) else awaitable())
         except Exception as err:  # An optional endpoint must never disable core polling.
             reason = _failure_reason(err)
+            restricted = name in _SERVICE_PROBES and reason == "http_403"
+            if restricted:
+                reason = "restricted:http_403"
             if name in _OPTIONAL_BACKOFF_PROBES:
                 # Only repeated responses on the same optional endpoint qualify.
                 # Recheck possible session problems sooner, without forcing a login.
                 if (
-                    reason in {"http_401", "login_page", "http_403", "http_404", "http_500"}
+                    restricted
+                    or reason in {"http_401", "login_page", "http_403", "http_404", "http_500"}
                     or isinstance(err, ElcoUserPayloadError)
                 ) and not (isinstance(err, ElcoResponseError) and err.retry_after is not None):
                     delay = 0
@@ -231,14 +288,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         delay = (
                             6 * 3600 if reason in {"http_401", "login_page"} else _RECHECK_SECONDS
                         )
+                        if restricted:
+                            delay = 7 * _RECHECK_SECONDS
                     self._probe_failures[name] = (reason, now + delay)
                 else:
                     self._probe_failures.pop(name, None)
-            elif not name.startswith(_ENERGY_PROBE) and not isinstance(
+            elif not name.startswith((_ENERGY_PROBE, "meter_check:")) and not isinstance(
                 err, ElcoAuthenticationError
             ):
                 reason = type(err).__name__
-            status[name] = f"unavailable:{reason}"
+            status[name] = reason if restricted else f"unavailable:{reason}"
             _LOGGER.debug("Optional Remocon probe %s is unavailable: %s", name, reason)
             if isinstance(err, ElcoResponseError) and (
                 err.status == 429 or err.retry_after is not None
@@ -667,6 +726,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                             status[probe] = "unavailable:no_points"
                             continue
                     bsb_points.update(group)
+                    if probe == _ENERGY_PROBE and not status[probe].startswith("available"):
+                        continue
                     available_bsb_groups += 1
 
             if not is_bsb:
@@ -713,6 +774,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 timeout_seconds=_BSB_PROBE_TIMEOUT,
                 abort_on_timeout=False,
             )
+            if isinstance(group, dict):
+                _classify_energy(group, status, individual=False)
+                return group
             if status[_ENERGY_PROBE] != "unavailable:http_500" or self._gateway_backoff():
                 return group
             self._energy_retry_at = now + _RECHECK_SECONDS
@@ -746,11 +810,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 # Never fan out after authentication, rate limit or transport failures.
                 break
         if recovered:
-            status[_ENERGY_PROBE] = (
-                "available:individual"
-                if len(recovered) == len(addresses)
-                else "partially_available:individual"
-            )
+            _classify_energy(recovered, status, individual=True)
+            for address, line in _ENERGY_LINES.items():
+                if status.get(f"{_ENERGY_PROBE}:{line}") == "unavailable:out_of_service":
+                    self._energy_skipped[address] = "out_of_service"
         return recovered or None
 
     async def _async_refresh_galevo_metering(
@@ -890,6 +953,86 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self.data = replace(current, discovery=discovery)
         self.async_update_listeners()
 
+    @property
+    def supports_meter_check(self) -> bool:
+        """Only verified BSB heat pumps may request configuration diagnostics."""
+        return (
+            self._system_type() == SYSTEM_TYPE_BSB
+            and self._features is not None
+            and self._features.get("hpSys") is True
+        )
+
+    def live_metering_quality(self) -> dict[str, str]:
+        """Summarize the last generator sample without polling or inferring support."""
+        if not self.supports_meter_check or self.data is None:
+            return {}
+        readings = self.data.discovery.bsb_live_points
+        quality = {}
+        for key, address in BSB_LIVE_POINTS.items():
+            point = readings.get(address)
+            quality[key] = _point_problem(point) or (
+                "available" if bsb_live_number(point) is not None else "invalid_value"
+            )
+        return quality
+
+    @callback
+    def start_meter_check(self) -> None:
+        """Queue one pass independently of scheduled discovery and core polling."""
+        if (
+            not self.supports_meter_check
+            or self.unloading
+            or not self.last_update_success
+            or self._command_lock.locked()
+            or self._gateway_backoff()
+            or (self._meter_task is not None and not self._meter_task.done())
+            or asyncio.get_running_loop().time() < self._meter_retry_at
+        ):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="meter_check_busy")
+        self.metering_check = {"status": "queued", "lines": {}}
+        self._meter_task = self.hass.async_create_background_task(
+            self._async_check_meter(), f"{DOMAIN} metering configuration", eager_start=False
+        )
+
+    async def _async_check_meter(self) -> None:
+        """Serialize a fixed read-only allowlist. Commands and unloading take priority."""
+        report = self.metering_check
+        try:
+            async with self._discovery_lock:
+                report["status"] = "running"
+                report["started"] = datetime.now(UTC).isoformat()
+                self._meter_retry_at = asyncio.get_running_loop().time() + 900
+                for line, address in BSB_METER_CONFIGURATION.items():
+                    if (
+                        self.unloading
+                        or self._command_lock.locked()
+                        or not self.last_update_success
+                        or not self.supports_meter_check
+                        or self._gateway_backoff()
+                    ):
+                        return
+                    status: dict[str, str] = {}
+                    probe = f"meter_check:{line}"
+                    try:
+                        result = await self._async_serialized_optional_probe(
+                            probe,
+                            lambda address=address: self.api.async_get_bsb_points((address,)),
+                            status,
+                            timeout_seconds=_BSB_PROBE_TIMEOUT,
+                        )
+                    except _OptionalDiscoveryAborted as err:
+                        report["lines"][line] = {"status": _failure_reason(err.error)}
+                        return
+                    if isinstance(result, dict):
+                        report["lines"][line] = _meter_setting(line, result.get(address))
+                    else:
+                        report["lines"][line] = {"status": status[probe]}
+                        if status[probe] != "unavailable:http_500" or self._gateway_backoff():
+                            return
+                report["status"] = "completed"
+        finally:
+            if report["status"] in {"queued", "running"}:
+                report["status"] = "interrupted"
+
     def start_deferred_discovery(self, *, refresh_core: bool = False) -> None:
         """Start one managed background discovery task if none is running."""
         self._start_background_discovery(
@@ -961,11 +1104,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         current_task = asyncio.current_task()
         tasks = [
             task
-            for task in (self._background_discovery_task, self._hp_status_task)
+            for task in (self._background_discovery_task, self._hp_status_task, self._meter_task)
             if task is not None and not task.done() and task is not current_task
         ]
         for task in tasks:
             task.cancel()
+        if self._meter_task in tasks:
+            self.metering_check["status"] = "interrupted"
         for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
@@ -977,7 +1122,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
     def cancel_deferred_discovery(self) -> None:
         """Cancel entry-owned discovery during unload."""
-        for task in (self._background_discovery_task, self._hp_status_task):
+        for task in (self._background_discovery_task, self._hp_status_task, self._meter_task):
             if task is not None:
                 task.cancel()
 

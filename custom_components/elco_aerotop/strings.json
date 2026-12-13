@@ -7,6 +7,7 @@
     "holiday_description": "ELCO BSB heating-circuit holiday period"
   },
   "exceptions": {
+    "meter_check_busy": { "message": "The meter check is busy or paused. Allow at least 15 minutes between checks and wait for the gateway to be available." },
     "target_required": { "message": "A target temperature is required" },
     "season_unavailable": { "message": "Remocon did not report the current plant season" },
     "select_direct_mode": { "message": "Select Comfort or Reduced before editing the thermostat" },
@@ -90,6 +91,7 @@
       "zone_room_temperature_error": { "name": "Zone {zone} room temperature sensor problem" }
     },
     "button": {
+      "check_metering": { "name": "Read meter settings for diagnostics" },
       "refresh": { "name": "Refresh" },
       "zone_cancel_holiday": { "name": "Zone {zone} cancel holiday" }
     },

@@ -15,6 +15,31 @@ On BSB gateways the card uses the numeric controller status (line 8006) to recog
 
 To contribute a language, add a file beside `translations/en.json` in the integration and a matching entry in `CARD_MESSAGES` in the bundled card. Use the English keys and preserve placeholders such as `{zone}`. The catalog tests check new languages automatically.
 
+## External electricity meter
+
+In the card editor, expand **External electricity meter**. Choose **Electrical power**
+for a power sensor (W, kW or MW), **Meter reading** for an electricity counter
+(Wh, kWh, MWh or GWh), or both. Use a meter dedicated to the heat pump and check
+whether it includes the backup heater. Select the original counter for a lifetime total.
+A daily counter keeps its normal reset schedule.
+
+The readings appear below the diagram. Select a value to open the source entity.
+Clearing both selections removes the row. Changing the ELCO device clears these
+selections. Missing, restored, disconnected, invalid and negative readings show as
+unavailable. The source integration controls update frequency. The ELCO refresh
+button and last update time apply only to Remocon.
+
+The card uses existing Home Assistant states directly. It creates no copies of the
+entities or statistics and sends no meter information to Remocon. Power does not
+control the diagram, charging detection or efficiency calculations.
+
+```yaml
+type: custom:elco-heat-pump-card
+entities:
+  meterPower: sensor.heat_pump_power
+  meterEnergy: sensor.heat_pump_electricity
+```
+
 ## Read the Flow card
 
 ![Compressor on, colored supply and return pipes to the house, and a gray hot-water coil with Q3 off](images/elco-flow-card.png)

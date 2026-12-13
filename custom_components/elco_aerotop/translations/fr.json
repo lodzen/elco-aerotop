@@ -7,6 +7,7 @@
     "holiday_description": "Période de vacances du circuit de chauffage ELCO BSB"
   },
   "exceptions": {
+    "meter_check_busy": { "message": "La vérification du compteur est en cours ou suspendue. Attendez au moins 15 minutes entre deux vérifications et vérifiez la disponibilité de la passerelle." },
     "target_required": { "message": "Une température de consigne est requise" },
     "season_unavailable": { "message": "Remocon n’a pas indiqué la saison de fonctionnement de l’installation" },
     "select_direct_mode": { "message": "Sélectionnez Confort ou Réduit avant de modifier le thermostat" },
@@ -90,6 +91,7 @@
       "zone_room_temperature_error": { "name": "Zone {zone} – Défaut de la sonde d’ambiance" }
     },
     "button": {
+      "check_metering": { "name": "Lire les réglages du compteur pour le diagnostic" },
       "refresh": { "name": "Actualiser" },
       "zone_cancel_holiday": { "name": "Zone {zone} – Annuler les vacances" }
     },
