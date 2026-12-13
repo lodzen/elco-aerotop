@@ -147,7 +147,9 @@ On BSB heat pumps, **Read meter settings for diagnostics** runs a one-time, read
 [meter configuration check](docs/entities.md#read-meter-settings-for-diagnostics).
 For a separate electricity meter, select the existing Home Assistant sensors under
 [External electricity meter](docs/flow-card.md#external-electricity-meter) in the Flow card editor.
-Both features are optional. Existing dashboards and Energy statistics stay unchanged.
+Each selected reading appears in the heat pump panel above ΔT and maintenance.
+Both features are optional. Without a meter selection the layout stays the same.
+The card uses existing entities and leaves Energy statistics unchanged.
 
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a
 value. This includes gateway online state, overall plant status, appliance model and serial,

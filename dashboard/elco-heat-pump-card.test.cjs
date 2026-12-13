@@ -431,6 +431,34 @@ function makeCard(){
   return card;
 }
 
+test("the pump layout counts configured meter rows independently of sample availability",async()=>{
+  const card=makeCard();
+  const registry={};
+  for(const key of ["heat_pump_flow_temperature","heat_pump_return_temperature","maintenance_code_1"]){
+    const id="sensor."+key;
+    registry[id]={entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"};
+  }
+  const hass={entities:registry,states:{},connection:{connected:true},callWS:async()=>registry};
+  const options=["meterPower","meterEnergy","spread","maintenance"];
+  card.visibility=options.map(option=>mockVisibilityElement({option}));
+  card.setConfig({device_id:"example"});card.hass=hass;
+  await card._record.promise;
+  for(let mask=0;mask<16;mask++){
+    const enabled=options.map((_,i)=>Boolean(mask&(1<<i)));
+    const [power,energy,show_delta,show_maintenance]=enabled;
+    const entities={meterPower:power?"sensor.watts":"",meterEnergy:energy?"sensor.total":null};
+    card.setConfig({device_id:"example",entities,show_delta,show_maintenance});
+    for(const states of [{},{"sensor.watts":state("0",{device_class:"power",unit_of_measurement:"W"}),
+      "sensor.total":state("46",{device_class:"energy",unit_of_measurement:"kWh"})},{"sensor.total":state("unavailable")}]){
+      card.hass={...hass,states};
+      assert.deepEqual(card.visibility.map(el=>!el.hidden),enabled);
+      assert.equal(card.board.dataset.details,String(enabled.filter(Boolean).length));
+    }
+  }
+  card.setConfig({device_id:"example"});
+  assert.equal(card.board.dataset.details,"2");
+});
+
 test("maintenance follows the gateway, handles partial or stale readings and respects independent switches",async()=>{
   const card=makeCard();
   const ids=["maintenance_code_1","maintenance_priority_1","maintenance_code_2","maintenance_priority_2"];

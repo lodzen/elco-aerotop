@@ -182,8 +182,103 @@ async function run(){
           card.hass={...hass,states:{...states,"sensor.meter_w":undefined},language};
           check(!power.textContent.includes("2110"),"stale meter");
           card.setConfig({device_id:"example"});
-          check(meters.hidden,"unconfigured meter footer");
+          check(meters.hidden,"unconfigured meter rows");
         }catch(e){errors.push([w,language,rows,e.message].join(" / "))}
+      }
+    }
+    result.textContent=cases+" layouts checked";
+  }
+  // Check the actual pump tile, including the 740 px type breakpoint and both
+  // fixed Sections sizes. Wait for ResizeObserver only when the slot changes.
+  const find=s=>root.querySelector(s), rect=e=>e.getBoundingClientRect();
+  const css=(e,pseudo)=>frame.contentWindow.getComputedStyle(e,pseudo);
+  const meters=find(".meters"), power=find("[data-field=meterPower]"), total=find("[data-field=meterEnergy]");
+  const delta=find(".pumpdelta"), maintenance=find(".maintenance-row");
+  const ctx=doc.createElement("canvas").getContext("2d",{willReadFrequently:true});
+  function luminance(color){
+    ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+    const [r,g,b]=Array.from(ctx.getImageData(0,0,1,1).data,x=>x/255)
+      .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    return .2126*r+.7152*g+.0722*b;
+  }
+  function checkContrast(){
+    const a=luminance(css(total).color),b=luminance(css(find("rect.tile")).fill);
+    check((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,"low meter contrast");
+    for(const text of [power,total,delta.lastElementChild,maintenance.lastElementChild]){
+      check(css(text).color===css(find("[data-field=wpTarget]")).color,"inconsistent detail color");
+      check(css(text).fontWeight==="400" && css(text).fontSize===css(delta.lastElementChild).fontSize,"detail typography");
+    }
+  }
+  function checkDetails(mask){
+    const tile=rect(find("rect.tile")),fan=rect(find(".pump-symbol circle")),temps=rect(find(".pumpnumbers"));
+    check(meters.hidden===!(mask&3),"unconfigured meters");
+    check(rect(find(".pumphead")).bottom<=Math.min(fan.top,temps.top)+.2,"pump heading collision");
+    check(fan.right<=temps.left && temps.right<tile.right,"symbol or temperature overlap");
+    let previous=Math.max(fan.bottom,temps.bottom);
+    const rows=[power.parentElement,total.parentElement,delta,maintenance];
+    for(const [i,row] of rows.entries()){
+      check(Boolean(row.getClientRects().length)===Boolean(mask&(1<<i)),"row visibility "+i);
+      if(row.hidden || !row.getClientRects().length)continue;
+      const label=row.firstElementChild,value=row.lastElementChild;
+      const a=rect(label),b=rect(value),line=rect(row).top+parseFloat(css(row,"::before").top);
+      check(line>=previous-.2 && line+1<=Math.min(a.top,b.top)+.2,"divider collision "+i);
+      check(a.right<b.left && a.left>tile.left && b.right<tile.right && b.bottom<=tile.bottom,"row bounds "+i);
+      // The maintenance chevron is rotated outside the text box. Only the
+      // single-line meter cells clip overflow, so check their actual widths.
+      if(i<2)for(const field of [label,value])check(field.scrollWidth<=field.clientWidth+1,"clipped "+field.textContent);
+      previous=Math.max(a.bottom,b.bottom);
+    }
+  }
+  for(const w of [320,375,430,740,741,768,1024,1440,1920]){
+    frame.width=w;frame.height=900;
+    for(const rows of ["auto",5,8]){
+      const base={device_id:"example",grid_options:{columns:rows===5?12:"full",rows},animate:false};
+      card.style.setProperty("--row-size",rows==="auto"?8:rows);
+      card.setConfig(base);card.hass=hass;
+      for(let i=0;i<3;i++)await wait();
+      for(const layout of ["full","justHeat","justTank"])for(const density of ["standard","compact"]){
+        for(const language of ["en","de","fr"]){
+          const sample={...hass,language,formatEntityState:e=>e.attributes.device_class==="energy"?
+            new Intl.NumberFormat(language,{maximumFractionDigits:5}).format(+e.state)+" kWh":"2 110 W"};
+          card.hass=sample;
+          const config={...base,layout,density,pump_symbol:layout==="justTank"?"clean_horizon":"fan"};
+          // Header height depends on text density. Compare like-for-like.
+          card.setConfig(config);
+          const stage=rect(card.stage),symbol=rect(find(".pump-symbol circle"));
+          // Exercise each independent selector and all four rows together.
+          for(const mask of [0,1,2,3,7,11,12,13,14,15]){
+            cases++;
+            try{
+              card.setConfig({...config,show_delta:!!(mask&4),show_maintenance:!!(mask&8),
+                entities:{meterPower:mask&1?"sensor.meter_w":"",meterEnergy:mask&2?"sensor.meter_kwh":null}});
+              checkDetails(mask);
+              const current=rect(find(".pump-symbol circle"));
+              check(Math.abs(current.width-symbol.width)<.1,"symbol resized");
+              const rowCount=[1,2,4,8].filter(bit=>mask&bit).length;
+              check(rowCount>2?current.top<symbol.top:
+                Math.abs(current.top-symbol.top)<.1,"unexpected symbol position");
+              check(Math.abs(stage.height-rect(card.stage).height)<.5,"meter changed card height");
+              if(mask!==15)continue;
+              for(const state of ["123456789.12345","unavailable","0"]){
+                card.hass={...sample,states:{...states,"sensor.meter_kwh":{...states["sensor.meter_kwh"],state}}};
+                checkDetails(15);
+                check(rect(find(".pump-symbol circle")).top===current.top,"reading moved the symbol");
+              }
+              opened=null;total.click();check(opened==="sensor.meter_kwh","counter more info");
+            }catch(e){errors.push([w,rows,layout,density,language,mask,e.message].join(" / "))}
+          }
+        }
+      }
+      card.hass=hass;
+      for(const palette of ["original","light","dark","automatic"])for(const darkMode of [true,false]){
+        cases++;
+        try{
+          card.setConfig({...base,palette,entities:{meterPower:"sensor.meter_w",meterEnergy:"sensor.meter_kwh"}});
+          card.hass={...hass,themes:{darkMode}};
+          checkContrast();
+          button.click();checkDetails(15);
+        }catch(e){errors.push([w,rows,palette,darkMode,e.message].join(" / "))}
+        finally{if(card.dialog.open)card.setExpanded(false)}
       }
     }
     result.textContent=cases+" layouts checked";

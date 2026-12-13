@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b3
+
+- Move optional electricity readings into the heat pump panel alongside ΔT and maintenance. Each selected sensor adds one row. Existing meter selections carry over.
+- Keep the panel size and symbol diameter fixed. Move the symbol and temperatures up only when more than two detail rows are visible.
+- Match meter text to the other detail rows and improve secondary text contrast in Light mode. Active maintenance warnings retain their emphasis.
+
 ## 0.5.16b2
 
 - Identify restricted optional services and retry repeated HTTP 403 responses after seven days. Report out-of-service meter readings separately from valid zeroes.

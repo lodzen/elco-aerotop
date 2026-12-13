@@ -23,11 +23,16 @@ for a power sensor (W, kW or MW), **Meter reading** for an electricity counter
 whether it includes the backup heater. Select the original counter for a lifetime total.
 A daily counter keeps its normal reset schedule.
 
-The readings appear below the diagram. Select a value to open the source entity.
-Clearing both selections removes the row. Changing the ELCO device clears these
-selections. Missing, restored, disconnected, invalid and negative readings show as
-unavailable. The source integration controls update frequency. The ELCO refresh
-button and last update time apply only to Remocon.
+Each selected sensor adds one row inside **Heat pump**, above ΔT and maintenance.
+Select the value to open the source entity. Existing selections from the earlier
+beta carry over. Clear either field to remove its row, or both to restore the
+original layout. Changing the ELCO device clears both selections.
+
+When three or four detail rows are visible, the symbol and temperatures move up
+to make room. The panel and symbol keep their size. A configured reading stays
+in place and shows as unavailable if the sensor is missing, restored, disconnected,
+invalid or negative. Zero is a valid reading. The source integration controls
+update frequency. The ELCO refresh button and last update time apply only to Remocon.
 
 The card uses existing Home Assistant states directly. It creates no copies of the
 entities or statistics and sends no meter information to Remocon. Power does not
