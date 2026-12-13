@@ -55,6 +55,7 @@ from .control_mapping import ZONE_MODE_AUTOMATIC
 from .galevo import (
     DHW_SETPOINT_COMFORT,
     DHW_SETPOINT_REDUCED,
+    DhwChargingTracker,
     active_dhw_write_setpoint,
     next_time_program_transition,
 )
@@ -145,6 +146,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._hp_status_items: dict[str, dict[str, Any]] = {}
         # A fresh EM20 batch can confirm a new pairing even if the flow repeats.
         self.em20_status_sequence = 0
+        # Galevo charging hysteresis on the tank temperature; shared by the
+        # charging sensor and the zone-activity evaluation, so it tracks
+        # regardless of which entities are enabled.
+        self.dhw_charging_tracker = DhwChargingTracker()
         self._pending_zone_lines: set[str] = set()
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
@@ -837,6 +842,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(discovery.menu_items),
         )
         self.data = replace(current, discovery=discovery)
+        if self._system_type() == SYSTEM_TYPE_GALEVO:
+            # The weekly programs ride this path, not the core snapshot: the
+            # charging hysteresis re-evaluates once they arrive instead of
+            # holding whatever the schedule-less first snapshot latched.
+            self.dhw_charging_tracker.update(self.data, dt_util.now())
         self.async_update_listeners()
         # Deferred discovery is where the weekly programs arrive: the boundary
         # wakeup can only arm once they exist, and a revised program invalidates
@@ -1017,7 +1027,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
             bsb_live_points=self._live_bsb_points,
         )
-        return replace(data, discovery=discovery)
+        snapshot = replace(data, discovery=discovery)
+        if system_type == SYSTEM_TYPE_GALEVO:
+            # The charging hysteresis refreshes with every core snapshot; its
+            # inputs — tank probe, setpoints and the weekly program — all ride
+            # this path, so no menu batch ordering applies here.
+            self.dhw_charging_tracker.update(snapshot, dt_util.now())
+        return snapshot
 
     def _record_snapshot(self, data: ElcoData) -> None:
         """Track the last complete snapshot or shorten polling during zone recovery."""

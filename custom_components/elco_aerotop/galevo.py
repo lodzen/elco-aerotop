@@ -323,13 +323,6 @@ EM20_MODE_STATES = {
 }
 EM20_BACKUP_HEAT_STATES = {0: "off", 1: "on"}
 
-# Hot-water charging drives the heat-pump flow far above the weather-compensated
-# heating-circuit setpoint. Multi-day live-plant validation found space heating
-# within +5 K, transient compressor-startup spikes up to +10 K and genuine
-# charging episodes at +18 K or more, so the threshold sits between the spikes
-# and the charges rather than just above the space-heating band.
-DHW_CHARGING_FLOW_EXCESS = 11.0
-
 
 def menu_item_number(data: ElcoData, item_id: str) -> float | None:
     """Return a finite numeric gateway-menu reading."""
@@ -361,24 +354,80 @@ def em20_flow_temperature(data: ElcoData) -> float | None:
     return em20_item_number(data, "349")
 
 
-def estimated_dhw_charging(data: ElcoData) -> bool | None:
-    """Estimate hot-water charging from the flow excess over the heating setpoint."""
-    flow = em20_item_number(data, "348")
-    setpoint = system_item_number(data, "ChFlowSetpointTemp")
-    if flow is None or setpoint is None:
+def dhw_tank_temperature(data: ElcoData) -> float | None:
+    """Return the measured storage temperature while its probe is healthy."""
+    plant = data.plant
+    if plant.has_dhw_temperature_probe is False or plant.dhw_temperature_error is True:
         return None
-    return flow - setpoint >= DHW_CHARGING_FLOW_EXCESS
+    return plant.dhw_current_temperature
 
 
-def dhw_charging_inputs_available(data: ElcoData) -> bool:
-    """Return whether both charging-estimate inputs are currently usable.
+def dhw_charging_inputs_available(data: ElcoData, moment: datetime) -> bool:
+    """Return whether both charging-hysteresis inputs are currently usable.
 
-    The estimate pairs the EM20 flow reading with the heating-circuit
-    setpoint; when either input drops out — a failed menu batch empties the
-    flow readings, or the system items degrade — the estimate itself has no
-    sound basis regardless of what it last published.
+    The hysteresis pairs the tank temperature with the effective target; when
+    either input drops out — the storage probe errors or the setpoints and
+    schedule degrade — the state machine has no sound basis regardless of
+    what it last published.
     """
     return (
-        em20_item_number(data, "348") is not None
-        and system_item_number(data, "ChFlowSetpointTemp") is not None
+        dhw_tank_temperature(data) is not None
+        and effective_dhw_target_temperature(data, moment) is not None
     )
+
+
+# The controller enters hot-water charging when the tank drops this far below
+# the effective target and stays in charging until the target is reached
+# again. Multi-day live-plant validation on a Galevo EM20 system — target 53,
+# reduced 40 — observed every recharge starting within minutes of the tank
+# crossing target − 7 K downward and ending within one recorder step of the
+# tank reaching the target, including a full reheat from a near-empty tank.
+DHW_CHARGING_TRIGGER_DROP = 7.0
+
+
+class DhwChargingTracker:
+    """Hysteresis state machine mirroring the plant's hot-water charging control.
+
+    Flow-temperature heuristics cannot observe this state reliably: the
+    excess over the heating-circuit setpoint builds slowly after the physical
+    start and collapses intermittently when the compressor modulates down on
+    a long reheat, so the estimate flutters exactly when automations care.
+    The tank temperature is the signal the controller itself switches on, and
+    the hysteresis holds the charging state steady through the whole episode:
+    entered at or below target − trigger drop, left at or above target, held
+    anywhere in between — including draws mid-charge that briefly cool the
+    tank again. Unusable inputs freeze the machine rather than reset it: the
+    physical process continues whether or not the integration can watch it.
+    The initial state stays unknown inside the hysteresis band until the
+    first boundary crossing or a restored state seeds it, because a mid-band
+    reading alone cannot tell a rising charge from a cooling tank.
+    """
+
+    def __init__(self) -> None:
+        self._charging: bool | None = None
+
+    @property
+    def charging(self) -> bool | None:
+        """Return the tracked charging state, None while unresolved."""
+        return self._charging
+
+    def seed(self, charging: bool) -> None:
+        """Adopt a restored state while the machine is still unresolved."""
+        if self._charging is None:
+            self._charging = charging
+
+    def update(self, data: ElcoData, moment: datetime) -> bool | None:
+        """Evaluate the current tank and target against the hysteresis."""
+        if data.plant.dhw_enabled is False:
+            # Disabled hot water never charges, however cold the tank sits.
+            self._charging = False
+            return self._charging
+        tank = dhw_tank_temperature(data)
+        target = effective_dhw_target_temperature(data, moment)
+        if tank is None or target is None:
+            return self._charging
+        if tank <= target - DHW_CHARGING_TRIGGER_DROP:
+            self._charging = True
+        elif tank >= target:
+            self._charging = False
+        return self._charging

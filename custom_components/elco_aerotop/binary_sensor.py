@@ -6,14 +6,16 @@ from collections.abc import Callable
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
 from .const import BSB_LIVE_POINTS, SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .galevo import dhw_charging_inputs_available, estimated_dhw_charging
+from .galevo import dhw_charging_inputs_available
 from .models import ElcoData, bsb_live_number, galevo_item_available
 
 
@@ -93,44 +95,43 @@ class ElcoDhwOutputSensor(ElcoBinarySensor):
         return super().available and self.is_on is not None
 
 
-class ElcoDhwChargingEstimateSensor(ElcoDhwOutputSensor):
-    """Publish the estimate only for pairings backed by a completed EM20 batch.
+class ElcoDhwChargingEstimateSensor(RestoreEntity, ElcoDhwOutputSensor):
+    """Estimate hot-water charging from the tank-temperature hysteresis.
 
-    The flow reading arrives in a background menu batch while the heating
-    setpoint rides the core snapshot, and every core snapshot carries the
-    last batch's flow forward. Recomputing on a core-only update would pair
-    a fresh setpoint with that stale carried-over flow — a combination the
-    plant never had — and can emit a transient false transition that fires
-    automations before the batch catches up. The sensor therefore recomputes
-    only when the coordinator's batch sequence advances and holds the last
-    sound pairing in between, at the cost of publishing at most once per
-    batch. Adopting the sequence current at creation time defers the first
-    computation to the next completed batch, because the data present at
-    creation may already pair a newer setpoint with an older flow.
+    The controller enters charging when the tank drops about 7 K below the
+    effective target and stays until the target is reached again. The
+    coordinator-owned tracker mirrors that hysteresis on every core snapshot,
+    so this sensor is a plain window onto its state; no batch ordering or
+    pairing rules apply, because both inputs — the tank probe and the
+    schedule-aware target — ride the same core refresh. The first evaluation
+    inside the hysteresis band cannot tell a rising charge from a cooling
+    tank, so the restored state seeds the tracker across restarts; outside
+    the band the machine resolves itself within one refresh.
     """
 
     def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
-        super().__init__(coordinator, "dhw_charging", estimated_dhw_charging, enabled_default=False)
-        self._pairing: bool | None = None
-        self._pairing_sequence = coordinator.em20_status_sequence
-
-    @property
-    def is_on(self) -> bool | None:
-        return self._pairing
+        super().__init__(
+            coordinator,
+            "dhw_charging",
+            lambda _: coordinator.dhw_charging_tracker.charging,
+            enabled_default=False,
+        )
 
     @property
     def available(self) -> bool:
         data = self.coordinator.data
-        return super().available and data is not None and dhw_charging_inputs_available(data)
+        return (
+            super().available
+            and data is not None
+            and dhw_charging_inputs_available(data, dt_util.now())
+        )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        sequence = self.coordinator.em20_status_sequence
-        if sequence != self._pairing_sequence:
-            self._pairing_sequence = sequence
-            data = self.coordinator.data
-            self._pairing = estimated_dhw_charging(data) if data is not None else None
-        super()._handle_coordinator_update()
+    async def async_added_to_hass(self) -> None:
+        """Seed the shared tracker from the restored state when unresolved."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None and last.state in ("on", "off"):
+            self.coordinator.dhw_charging_tracker.seed(last.state == "on")
 
 
 class ElcoControllerErrorBinarySensor(ElcoBinarySensor):
@@ -211,7 +212,9 @@ def _create_entities(
     if data.discovery.system_type == SYSTEM_TYPE_GALEVO and features.get("hasEm20") is True:
         # The estimate is opt-in while its accuracy is evaluated upstream.
         charging = ElcoDhwChargingEstimateSensor(coordinator)
-        if dhw_charging_inputs_available(data) or charging.has_registry_entry("binary_sensor"):
+        if dhw_charging_inputs_available(data, dt_util.now()) or charging.has_registry_entry(
+            "binary_sensor"
+        ):
             entities.append(charging)
 
     if _gateway_online(data) is not None:
