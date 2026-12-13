@@ -139,7 +139,9 @@ matching monthly data for a complete January–December period. BSB's **Yearly p
 comes from the controller and can be enabled under Diagnostics. The
 [energy-history reference](docs/entities.md#energy-history-entities) explains the calculation,
 supported periods, and availability. See [BSB generator counters and metering](docs/entities.md#bsb-generator-counters-and-metering)
-for the optional cumulative readings.
+for the optional cumulative readings and diagnostic beta recovery behavior. On BSB heat pumps
+the beta can recover individual readings when the combined energy request returns HTTP 500.
+It also pauses repeatedly failing optional requests without changing the configured poll interval.
 
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a
 value. This includes gateway online state, overall plant status, appliance model and serial,

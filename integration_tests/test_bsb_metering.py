@@ -6,6 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, GATEWAY_ID, fake_gateway, make_entry
 
+from custom_components.elco_aerotop.api import ElcoAuthenticationError, ElcoResponseError
 from custom_components.elco_aerotop.const import BSB_LIVE_POINTS, BSB_METERING_GROUPS
 
 POINTS = {key: address for group in BSB_METERING_GROUPS.values() for key, address in group.items()}
@@ -28,6 +29,91 @@ def _enable(hass, entity_id):
     assert registry.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert hass.states.get(entity_id) is None
     registry.async_update_entity(entity_id, disabled_by=None)
+
+
+async def test_rejected_batch_isolated_and_rechecked_without_stale_readings(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    batch = tuple(BSB_METERING_GROUPS["cumulative_energy"].values())
+    heat, energy, factor = batch
+    reads = []
+    restored = False
+    heat_value = 0
+
+    async def read(addresses):
+        if not set(addresses).intersection(batch):
+            return {}
+        reads.append(addresses)
+        if restored:
+            return {key: {"valueAsNumber": 3} for key in addresses}
+        if addresses == batch or addresses == (energy,):
+            raise ElcoResponseError("unavailable", status=500)
+        if addresses == (heat,):
+            return {heat: {"valueAsNumber": heat_value}, energy: {"valueAsNumber": 123}}
+        return {factor: {"valueAsNumber": 21}}
+
+    api.async_get_bsb_points.side_effect = read
+    api.async_get_bsb_boiler_data.return_value = {"model": "example"}
+    coordinator = await _start(hass, make_entry(hass))
+    assert reads == [batch, (heat,), (energy,), (factor,)]
+    api.async_get_bsb_boiler_data.assert_awaited_once()
+    discovery = coordinator.data.discovery
+    assert discovery.bsb_boiler_data == {"model": "example"}
+    assert discovery.probe_status["bsb_points:cumulative_energy:3113"] == "unavailable:http_500"
+    assert (
+        discovery.probe_status["bsb_points:cumulative_energy"] == "partially_available:individual"
+    )
+    assert discovery.bsb_points[heat]["valueAsNumber"] == 0
+    assert _entity_id(hass, "cumulative_heat_delivered")
+    assert energy not in discovery.bsb_points
+    assert not _entity_id(hass, "accumulated_performance_factor")
+    assert not _entity_id(hass, "cumulative_energy_input")
+
+    reads.clear()
+    heat_value = 42
+    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    assert reads == [(heat,), (factor,)]
+    assert coordinator.data.discovery.bsb_points[heat]["valueAsNumber"] == 42
+    assert api.async_get_bsb_boiler_data.await_count == 2
+    reads.clear()
+    restored = True
+    coordinator._energy_retry_at = 0
+    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert reads == [batch]
+    assert _entity_id(hass, "cumulative_energy_input")
+    assert _entity_id(hass, "accumulated_performance_factor")
+    assert "bsb_points:cumulative_energy:3113" not in coordinator.data.discovery.probe_status
+
+
+async def test_rejected_reads_cool_down_independently(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    batch = tuple(BSB_METERING_GROUPS["cumulative_energy"].values())
+    pressure = ("340067",)
+    reads = []
+
+    async def read(addresses):
+        if addresses == pressure or set(addresses).intersection(batch):
+            reads.append(addresses)
+            raise ElcoResponseError("unsupported", status=500)
+        return {}
+
+    api.async_get_bsb_points.side_effect = read
+    api.async_get_bsb_boiler_data.side_effect = ElcoAuthenticationError("denied", reason="http_403")
+    coordinator = await _start(hass, make_entry(hass))
+    assert reads == [pressure, batch, *((key,) for key in batch)]
+    reads.clear()
+    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    assert reads == [pressure]
+    reads.clear()
+    await coordinator.async_refresh_deferred_discovery(refresh_core=True)
+    assert reads == []
+    assert api.async_get_bsb_boiler_data.await_count == 2
+    status = coordinator.data.discovery.probe_status
+    assert status["bsb_boiler_data"] == "backoff:http_403"
+    assert status["bsb_points:plant_pressure"] == "backoff:http_500"
+    assert status["bsb_points:cumulative_energy"] == "backoff:http_500"
+    assert status["maintenance"] == "available"
+    assert coordinator.last_update_success
 
 
 async def test_metering_is_opt_in_and_recovers_individual_readings(hass, monkeypatch):

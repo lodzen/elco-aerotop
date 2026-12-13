@@ -303,6 +303,21 @@ Remocon first returns a usable value. The controller model, firmware, and instal
 determine which values are available. The integration checks the small groups in background
 discovery, approximately once an hour. One unsupported group does not invalidate the others.
 
+In the diagnostic beta, an HTTP 500 on the combined cumulative energy read triggers up to
+three individual requests. A server retry delay takes precedence. The integration checks
+responding lines hourly and pauses lines returning HTTP 500 or no matching point until
+it retries the combined request after 24 hours. An error on one line never supplies a zero
+or a previous reading. See `data.discovery.probe_status` in the entry diagnostics for
+`bsb_points:cumulative_energy` and individual results ending in `:3110`, `:3113` or `:3116`.
+An available response can still contain an invalid measurement.
+
+Two consecutive matching failures on optional owner, boiler, cloud maintenance, monitoring
+or BSB pressure reads start a separate cooldown for that endpoint. HTTP 401 and login pages
+pause it for six hours. HTTP 403, 404, 500 and unexpected owner response types pause it for
+24 hours. The next discovery after the delay checks again. Reloading the entry clears these
+in-memory delays. `backoff` means the request was skipped. The controller maintenance codes
+and primary pressure source remain independent of these checks.
+
 | Line | Entity ID suffix | Reading |
 |---|---|---|
 | 8450 / 8451 | `compressor_1_runtime` / `compressor_1_starts` | Operating hours and start count for compressor 1 |

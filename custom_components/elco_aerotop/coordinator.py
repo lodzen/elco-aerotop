@@ -23,6 +23,7 @@ from .api import (
     ElcoConnectionError,
     ElcoGalevoPlantDataError,
     ElcoResponseError,
+    ElcoUserPayloadError,
 )
 from .bsb_controls import (
     BSB_NUMBER_CONTROL_SPECS,
@@ -76,6 +77,31 @@ _TRANSIENT_RECOVERY_DELAYS = (60, 300, 900)
 _DEFAULT_RATE_LIMIT_DELAY = 300
 _TRANSIENT_RESPONSE_STATUSES = frozenset({408, 500, 502, 503, 504})
 _OPTIONAL_CIRCUIT_STATUSES = frozenset({502, 503, 504})
+_ENERGY_PROBE = "bsb_points:cumulative_energy"
+_ENERGY_LINES = {
+    BSB_METERING_GROUPS["cumulative_energy"]["cumulative_heat_delivered"]: "3110",
+    BSB_METERING_GROUPS["cumulative_energy"]["cumulative_energy_input"]: "3113",
+    BSB_METERING_GROUPS["cumulative_energy"]["accumulated_performance_factor"]: "3116",
+}
+_OPTIONAL_BACKOFF_PROBES = {
+    "plant_user_data",
+    "bsb_boiler_data",
+    "maintenance",
+    "automated_monitoring",
+    "bsb_points:plant_pressure",
+}
+_RECHECK_SECONDS = 24 * 3600
+
+
+def _failure_reason(error: Exception) -> str:
+    """Report only trusted classifications, never server text or account values."""
+    if isinstance(error, ElcoAuthenticationError):
+        return error.reason
+    if isinstance(error, ElcoUserPayloadError):
+        return f"payload_{error.shape}"
+    if isinstance(error, ElcoResponseError) and error.status is not None:
+        return f"http_{error.status}"
+    return type(error).__name__
 
 
 async def _null_probe() -> None:
@@ -147,6 +173,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._transient_failure_count = 0
         self._optional_transient_failures = 0
         self._optional_retry_not_before = 0.0
+        self._probe_failures: dict[str, tuple[str, float]] = {}
+        self._energy_retry_at = 0.0
+        self._energy_skipped: dict[str, str] = {}
         self._gateway_retry_not_before = 0.0
         self.last_successful_update: datetime | None = None
         self._successful_update_listeners: set[Callable[[], None]] = set()
@@ -172,7 +201,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     async def _async_optional_probe(
         self,
         name: str,
-        awaitable: Awaitable[Any],
+        awaitable: Awaitable[Any] | Callable[[], Awaitable[Any]],
         status: dict[str, str],
         *,
         timeout_seconds: int = _OPTIONAL_PROBE_TIMEOUT,
@@ -180,12 +209,37 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         abort_on_timeout: bool = True,
     ) -> Any:
         """Run an optional read without making the main coordinator unavailable."""
+        now = asyncio.get_running_loop().time()
+        previous = self._probe_failures.get(name)
+        if not isinstance(awaitable, Awaitable) and previous and now < previous[1]:
+            status[name] = f"backoff:{previous[0]}"
+            return None
         try:
             async with asyncio.timeout(timeout_seconds):
-                result = await awaitable
+                result = await (awaitable if isinstance(awaitable, Awaitable) else awaitable())
         except Exception as err:  # An optional endpoint must never disable core polling.
-            status[name] = f"unavailable:{type(err).__name__}"
-            _LOGGER.debug("Optional Remocon probe %s is unavailable: %s", name, err)
+            reason = _failure_reason(err)
+            if name in _OPTIONAL_BACKOFF_PROBES:
+                # Only repeated responses on the same optional endpoint qualify.
+                # Recheck possible session problems sooner, without forcing a login.
+                if (
+                    reason in {"http_401", "login_page", "http_403", "http_404", "http_500"}
+                    or isinstance(err, ElcoUserPayloadError)
+                ) and not (isinstance(err, ElcoResponseError) and err.retry_after is not None):
+                    delay = 0
+                    if previous and previous[0] == reason:
+                        delay = (
+                            6 * 3600 if reason in {"http_401", "login_page"} else _RECHECK_SECONDS
+                        )
+                    self._probe_failures[name] = (reason, now + delay)
+                else:
+                    self._probe_failures.pop(name, None)
+            elif not name.startswith(_ENERGY_PROBE) and not isinstance(
+                err, ElcoAuthenticationError
+            ):
+                reason = type(err).__name__
+            status[name] = f"unavailable:{reason}"
+            _LOGGER.debug("Optional Remocon probe %s is unavailable: %s", name, reason)
             if isinstance(err, ElcoResponseError) and (
                 err.status == 429 or err.retry_after is not None
             ):
@@ -197,6 +251,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             ):
                 raise _OptionalDiscoveryAborted(err) from err
             return None
+        self._probe_failures.pop(name, None)
         if circuit_breaker:
             self._optional_transient_failures = 0
         status[name] = "available"
@@ -231,7 +286,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 )
             return await self._async_optional_probe(
                 name,
-                request(),
+                request,
                 status,
                 timeout_seconds=timeout_seconds,
                 circuit_breaker=True,
@@ -346,12 +401,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             # the live Galevo gateway (verified 2026-11-19) — BSB-only probe.
             self._async_optional_probe(
                 "plant_user_data",
-                (self.api.async_get_plant_user_data() if is_bsb else _null_probe()),
+                self.api.async_get_plant_user_data if is_bsb else _null_probe,
                 status,
             ),
             self._async_optional_probe(
                 "bsb_boiler_data",
-                (self.api.async_get_bsb_boiler_data() if is_bsb else _null_probe()),
+                self.api.async_get_bsb_boiler_data if is_bsb else _null_probe,
                 status,
             ),
         )
@@ -515,18 +570,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 status["maintenance"] = "unsupported:system_family"
                 status["automated_monitoring"] = "unsupported:system_family"
             if is_bsb:
-                bsb_boiler_data = await self._async_serialized_optional_probe(
-                    "bsb_boiler_data",
-                    self.api.async_get_bsb_boiler_data,
-                    status,
-                )
                 bsb_plant_data = await self._async_serialized_optional_probe(
                     "bsb_plant_data",
                     self.api.async_get_bsb_plant_data,
                     status,
                 )
             else:
-                bsb_boiler_data = None
                 bsb_plant_data = None
                 status["bsb_boiler_data"] = "unsupported:system_family"
                 status["bsb_plant_data"] = "unsupported:system_family"
@@ -601,13 +650,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     status[probe] = "unsupported:feature"
                     supported_bsb_groups -= 1
                     continue
-                group = await self._async_serialized_optional_probe(
-                    probe,
-                    lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
-                    status,
-                    timeout_seconds=_BSB_PROBE_TIMEOUT,
-                    abort_on_timeout=not is_metering_group,
-                )
+                if probe == _ENERGY_PROBE:
+                    group = await self._async_energy_points(addresses, status)
+                else:
+                    group = await self._async_serialized_optional_probe(
+                        probe,
+                        lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
+                        status,
+                        timeout_seconds=_BSB_PROBE_TIMEOUT,
+                        abort_on_timeout=not is_metering_group,
+                    )
                 if isinstance(group, dict):
                     if is_metering_group:
                         group = {key: group[key] for key in addresses if key in group}
@@ -635,7 +687,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 ),
                 maintenance=maintenance,
                 automated_monitoring=automated_monitoring,
-                bsb_boiler_data=bsb_boiler_data,
                 bsb_points=bsb_points,
                 bsb_plant_data=(bsb_plant_data if isinstance(bsb_plant_data, dict) else {}),
                 menu_items=menu_items,
@@ -646,6 +697,61 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             self._publish_deferred_discovery(discovery)
             if has_galevo_metering:
                 await self._async_refresh_galevo_metering(features, has_cooling)
+
+    async def _async_energy_points(
+        self, addresses: tuple[str, ...], status: dict[str, str]
+    ) -> dict[str, Any] | None:
+        """Isolate a rejected cumulative read, retaining no measurements between runs."""
+        now = asyncio.get_running_loop().time()
+        for line in _ENERGY_LINES.values():
+            status.pop(f"{_ENERGY_PROBE}:{line}", None)
+        if now >= self._energy_retry_at:
+            group = await self._async_serialized_optional_probe(
+                _ENERGY_PROBE,
+                lambda: self.api.async_get_bsb_points(addresses),
+                status,
+                timeout_seconds=_BSB_PROBE_TIMEOUT,
+                abort_on_timeout=False,
+            )
+            if status[_ENERGY_PROBE] != "unavailable:http_500" or self._gateway_backoff():
+                return group
+            self._energy_retry_at = now + _RECHECK_SECONDS
+            self._energy_skipped.clear()
+        else:
+            status[_ENERGY_PROBE] = "backoff:http_500"
+
+        recovered: dict[str, Any] = {}
+        for address in addresses:
+            line = _ENERGY_LINES[address]
+            probe = f"{_ENERGY_PROBE}:{line}"
+            if address in self._energy_skipped:
+                status[probe] = f"backoff:{self._energy_skipped[address]}"
+                continue
+            result = await self._async_serialized_optional_probe(
+                probe,
+                lambda address=address: self.api.async_get_bsb_points((address,)),
+                status,
+                timeout_seconds=_BSB_PROBE_TIMEOUT,
+                abort_on_timeout=False,
+            )
+            if isinstance(result, dict):
+                if address in result:
+                    recovered[address] = result[address]
+                else:
+                    status[probe] = "unavailable:no_points"
+                    self._energy_skipped[address] = "no_points"
+            elif status[probe] == "unavailable:http_500" and not self._gateway_backoff():
+                self._energy_skipped[address] = "http_500"
+            else:
+                # Never fan out after authentication, rate limit or transport failures.
+                break
+        if recovered:
+            status[_ENERGY_PROBE] = (
+                "available:individual"
+                if len(recovered) == len(addresses)
+                else "partially_available:individual"
+            )
+        return recovered or None
 
     async def _async_refresh_galevo_metering(
         self, features: dict[str, Any], has_cooling: bool

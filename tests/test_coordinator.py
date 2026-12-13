@@ -810,6 +810,66 @@ async def test_optional_discovery_aborts_on_connection_failure() -> None:
     assert status["probe"] == "unavailable:ElcoConnectionError"
 
 
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (ElcoAuthenticationError("private", reason="http_403"), "http_403"),
+        (ElcoAuthenticationError("private", reason="http_401"), "http_401"),
+        (ElcoAuthenticationError("private", reason="login_page"), "login_page"),
+        (ElcoResponseError("private", status=500), "http_500"),
+    ],
+)
+async def test_optional_backoff_recovers_without_affecting_other_reads(error, reason, caplog):
+    coordinator = _coordinator()
+    request = AsyncMock(side_effect=[error, error, {"ok": True}])
+    status = {}
+    probe = coordinator._async_serialized_optional_probe
+    for _ in range(2):
+        assert await probe("maintenance", request, status) is None
+        assert status["maintenance"] == f"unavailable:{reason}"
+    assert await probe("maintenance", request, status) is None
+    assert status["maintenance"] == f"backoff:{reason}"
+    assert request.await_count == 2
+    assert await probe("other", AsyncMock(return_value=1), status) == 1
+    coordinator._probe_failures["maintenance"] = (reason, 0)
+    assert await probe("maintenance", request, status) == {"ok": True}
+    assert "maintenance" not in coordinator._probe_failures
+    assert "private" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ElcoAuthenticationError("login", reason="login_page"),
+        ElcoAuthenticationError("unauthorized", reason="http_401"),
+        ElcoResponseError("bad gateway", status=502),
+        ElcoResponseError("retry", status=500, retry_after=60),
+        TimeoutError(),
+    ],
+)
+async def test_energy_never_splits_transient_or_auth_failure(error):
+    coordinator = _coordinator()
+    coordinator.api.async_get_bsb_points = AsyncMock(side_effect=error)
+    points = ("331955", "331956", "331907")
+    assert await coordinator._async_energy_points(points, {}) is None
+    assert coordinator.api.async_get_bsb_points.await_count == 1
+    assert not coordinator._energy_retry_at
+
+
+async def test_energy_respects_rate_limit_during_individual_reads():
+    coordinator = _coordinator()
+    coordinator.api.async_get_bsb_points = AsyncMock(
+        side_effect=[
+            ElcoResponseError("batch", status=500),
+            ElcoResponseError("rate", status=429, retry_after=120),
+        ]
+    )
+    with pytest.raises(_OptionalDiscoveryAborted):
+        await coordinator._async_energy_points(("331955", "331956", "331907"), {})
+    assert coordinator.api.async_get_bsb_points.await_count == 2
+    assert coordinator._gateway_backoff() > 0
+
+
 @pytest.mark.asyncio
 async def test_optional_discovery_aborts_on_probe_timeout() -> None:
     coordinator = _coordinator()

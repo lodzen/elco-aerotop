@@ -246,7 +246,7 @@ async def test_core_read_propagates_second_authentication_failure() -> None:
     )
     client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
 
-    with pytest.raises(ElcoAuthenticationError, match="session expired"):
+    with pytest.raises(ElcoAuthenticationError, match="HTTP 401"):
         await client.async_get_data([1])
 
     get_data_path = GET_DATA_PATH.format(gateway_id="GATEWAY")
@@ -595,7 +595,7 @@ async def test_bsb_command_read_propagates_second_authentication_failure() -> No
     )
     client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
 
-    with pytest.raises(ElcoAuthenticationError, match="session expired"):
+    with pytest.raises(ElcoAuthenticationError, match="HTTP 401"):
         await client.async_get_bsb_points(("2950646",), command=True)
 
     assert sum("ReadDataPoints" in call[1] for call in session.calls) == 2
@@ -750,6 +750,36 @@ async def test_plant_user_data_returns_owner_metadata() -> None:
 
     assert result == user_data
     assert session.calls[-1][1].endswith("/R2/PlantData/GetUserData?id=GATEWAY")
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        (FakeResponse(status=401), "http_401"),
+        (FakeResponse(status=403), "http_403"),
+        (FakeResponse(json_data=ValueError(), text_data='<form id="loginForm">'), "login_page"),
+    ],
+)
+async def test_optional_auth_classification_keeps_session(response, reason):
+    session = FakeSession(
+        [*login_responses(), response, FakeResponse(json_data=get_data_payload())]
+    )
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    with pytest.raises(ElcoAuthenticationError) as failure:
+        await client.async_get_maintenance()
+    assert failure.value.reason == reason
+    assert (await client.async_get_data([1])).plant.outside_temperature == 5.5
+    assert len(session.calls) == 4
+
+
+@pytest.mark.parametrize(("data", "shape"), [(None, "null"), (["private"], "list"), ("x", "str")])
+async def test_user_shape_does_not_log_contents(data, shape):
+    session = FakeSession([*login_responses(), FakeResponse(json_data={"data": data})])
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    with pytest.raises(ElcoResponseError) as failure:
+        await client.async_get_plant_user_data()
+    assert failure.value.shape == shape
+    assert "private" not in str(failure.value)
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b1
+
+- Retry BSB lines 3110, 3113 and 3116 individually when Remocon rejects the combined read with HTTP 500. Keep usable readings independent and periodically retry the batch.
+- Distinguish HTTP 401, HTTP 403, login pages and unexpected owner response types in diagnostics. Remove a duplicate BSB boiler request and pause repeatedly failing optional reads.
+- Keep core polling, controller writes, annual energy history and Galevo charging detection unchanged.
+
 ## 0.5.15
 
 - Add optional BSB compressor and backup-heater runtime and start counters. Convert raw runtime seconds to hours and keep values already labelled in hours.

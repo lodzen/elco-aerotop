@@ -116,6 +116,10 @@ class ElcoApiError(Exception):
 class ElcoAuthenticationError(ElcoApiError):
     """Authentication failed or expired."""
 
+    def __init__(self, message: str, *, reason: str = "authentication") -> None:
+        super().__init__(message)
+        self.reason = reason
+
 
 class ElcoConnectionError(ElcoApiError):
     """The Remocon service could not be reached."""
@@ -151,6 +155,14 @@ class ElcoResponseError(ElcoApiError):
 
 class ElcoGalevoPlantDataError(ElcoResponseError):
     """A Galevo plant read returned no usable data."""
+
+
+class ElcoUserPayloadError(ElcoResponseError):
+    """Keep only the JSON shape for an unexpected owner response."""
+
+    def __init__(self, data: Any) -> None:
+        super().__init__("Plant user data returned an unexpected payload")
+        self.shape = "null" if data is None else type(data).__name__
 
 
 def _retry_after_seconds(response: ClientResponse) -> float | None:
@@ -322,7 +334,9 @@ class ElcoApiClient:
 
     async def _decode_json(self, response: ClientResponse, operation: str) -> Any:
         if response.status in (401, 403):
-            raise ElcoAuthenticationError("Remocon session expired")
+            raise ElcoAuthenticationError(
+                f"Remocon returned HTTP {response.status}", reason=f"http_{response.status}"
+            )
         if response.status >= 400:
             raise ElcoResponseError(
                 f"{operation} returned HTTP {response.status}",
@@ -334,7 +348,9 @@ class ElcoApiClient:
         except (ValueError, TypeError) as err:
             text = await response.text()
             if "account/login" in text.lower() or 'id="loginform"' in text.lower():
-                raise ElcoAuthenticationError("Remocon session expired") from err
+                raise ElcoAuthenticationError(
+                    "Remocon returned the login page", reason="login_page"
+                ) from err
             raise ElcoResponseError(
                 f"{operation} did not return JSON",
                 ambiguous=True,
@@ -1253,7 +1269,7 @@ class ElcoApiClient:
         )
         data = payload.get("data", payload) if isinstance(payload, dict) else payload
         if not isinstance(data, dict):
-            raise ElcoResponseError("Plant user data returned an unexpected payload")
+            raise ElcoUserPayloadError(data)
         return data
 
     async def async_get_schedule(self, program: str) -> Any:
