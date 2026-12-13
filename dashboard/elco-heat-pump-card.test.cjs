@@ -635,3 +635,146 @@ test("underscored gateway resolves the measured primary circuit and read-only ta
   assert.equal(second.circuit, undefined);
   assert.equal(api.resolveSources(rows, {entities:{circuit:"sensor.manual"}}, 2).circuit.id, "sensor.manual");
 });
+
+function priorityFixture(){
+  const now=Date.now(),rows=[],hass={states:{},connection:{connected:true}};
+  const add=(id,key,value)=>{
+    rows.push({entity_id:id,unique_id:"TEST_"+key,platform:"elco_aerotop",device_id:"example"});
+    hass.states[id]=state(value);
+  };
+  add("binary_sensor.pump","heat_pump_running","on");
+  add("binary_sensor.zone","zone_1_heating_active","on");
+  add("binary_sensor.tank","dhw_charging","on");
+  add("binary_sensor.online","gateway_online","on");
+  add("binary_sensor.cool","zone_1_cooling_active","off");
+  add("binary_sensor.fault","controller_error","off");
+  add("sensor.mode","heat_pump_mode","heating");
+  add("sensor.last","last_successful_update",new Date(now).toISOString());
+  const read=(cfg={},at=now)=>api.operation(hass,api.resolveSources(rows,cfg,1),cfg,at);
+  hass.entities=Object.fromEntries(rows.map(row=>[row.entity_id,row]));
+  hass.callWS=async()=>hass.entities;
+  return {now,rows,hass,add,read};
+}
+
+test("effective tank target wins by capability, never by temperature or registry order",()=>{
+  const {rows,add,hass}=priorityFixture();
+  add("sensor.stored","dhw_target_temperature","53");
+  const source=(cfg={})=>api.resolveSources(rows,cfg,1).waterTarget;
+  assert.equal(source().id,"sensor.stored");
+  add("sensor.current","dhw_effective_target_temperature","40");
+  for(const order of [rows,rows.slice().reverse()]){
+    const target=api.resolveSources(order,{},1).waterTarget;
+    assert.equal(target.id,"sensor.current");
+    hass.states[target.id]=state("40",{unit_of_measurement:"°C"});
+    assert.equal(api.temperature(hass,target),40);
+    hass.states[target.id]=state("unavailable");
+    assert.equal(api.temperature(hass,source()),null);
+  }
+  assert.equal(source({entities:{waterTarget:"sensor.stored"}}).id,"sensor.stored");
+  assert.equal(source({entities:{waterTarget:""}}).id,"sensor.current");
+});
+
+test("tank priority only resolves simultaneous signals and leaves both readings unchanged",()=>{
+  const {read,hass,now}=priorityFixture();
+  const cfg={dhw_priority:true};
+  assert.equal(read().route,"none");
+  for(const value of [false,null,1,"true"])assert.equal(read({dhw_priority:value}).route,"none");
+  const result=read(cfg);
+  assert.equal(result.route,"tank");
+  assert.equal(result.heat,true);
+  assert.equal(result.q3,true);
+  assert.equal(read({...cfg,layout:"justHeat"}).route,"none");
+  assert.equal(read({...cfg,layout:"justTank"}).route,"tank");
+  assert.equal(read({...cfg,show_route:false}).route,"none");
+  assert.equal(read(cfg,now+150*60000).route,"tank");
+  assert.equal(read(cfg,now+150*60000+1).route,"none");
+  assert.equal(read({...cfg,stale_minutes:5},now+300001).route,"none");
+  assert.equal(read(cfg,now-1).route,"none");
+  hass.states["binary_sensor.tank"]=state("off");
+  assert.equal(read(cfg).route,"heat");
+  hass.states["binary_sensor.zone"]=state("off");
+  hass.states["binary_sensor.tank"]=state("on");
+  assert.equal(read().route,"tank");
+});
+
+test("priority fails closed on faults, missing data, restored states or untrusted mappings",()=>{
+  const {read,hass,add}=priorityFixture();
+  const cfg={dhw_priority:true};
+  for(const [id,bad] of Object.entries({
+    "sensor.mode":["defrost","cooling","soft_fail_mode","system_fail","standby","opaque"],
+    "binary_sensor.online":["off"], "binary_sensor.cool":["on"], "binary_sensor.pump":["off"],
+    "binary_sensor.zone":[], "binary_sensor.fault":["on"], "binary_sensor.tank":[],
+    "sensor.last":["invalid","0","1970-01-01T00:00:00Z"]
+  })){
+    const before=hass.states[id];
+    for(const value of [...bad,"unknown","unavailable"]){
+      hass.states[id]=state(value);
+      assert.equal(read(cfg).route,"none",id+" "+value);
+    }
+    hass.states[id]=state(before.state,{restored:true});
+    assert.equal(read(cfg).route,"none",id+" restored");
+    delete hass.states[id];
+    assert.equal(read(cfg).route,"none",id+" absent");
+    hass.states[id]=before;
+  }
+  hass.connection.connected=false;
+  assert.equal(read(cfg).route,"none");
+  hass.connection.connected=true;
+  hass.states["binary_sensor.other"]=state("on");
+  for(const role of ["q3","run","heat","online"]){
+    assert.equal(read({...cfg,entities:{[role]:"binary_sensor.other"}}).route,"none");
+  }
+  assert.equal(read({...cfg,entities:{freshness:"sensor.missing"}}).route,"none");
+  add("binary_sensor.actual","dhw_output_active","on");
+  assert.equal(read(cfg).route,"none");
+  assert.equal(read({...cfg,entities:{q3:"binary_sensor.tank"}}).route,"none");
+  hass.states["binary_sensor.actual"]=state("unavailable");
+  assert.equal(read(cfg).route,"none");
+  hass.states["binary_sensor.actual"]=state("off");
+  assert.equal(read(cfg).route,"heat");
+});
+
+test("priority editor appears only on a capable device and clears when switching devices",async()=>{
+  const {hass}=priorityFixture();
+  const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
+  let saved;
+  Object.assign(editor,{form:{},isConnected:true,dispatchEvent:event=>{saved=event.detail.config}});
+  editor.setConfig({device_id:"example"});
+  editor.hass=hass;
+  await editor._record.promise;
+  const visible=()=>editor.form.schema.find(f=>f.name==="appearance").schema.some(f=>f.name==="dhw_priority");
+  assert.equal(visible(),true);
+  assert.equal(editor.form.data.dhw_priority,false);
+  for(const language of ["en","de","fr"]){
+    editor.hass={...hass,language};
+    assert.notEqual(editor.form.computeLabel({name:"dhw_priority"}),"dhw_priority");
+    assert.ok(editor.form.computeHelper({name:"dhw_priority"}).length>20);
+  }
+  const change=fields=>editor.changed({stopPropagation(){},detail:{value:{...editor.form.data,...fields}}});
+  change({dhw_priority:true});
+  assert.equal(saved.dhw_priority,true);
+  change({device_id:"another"});
+  assert.equal(saved.dhw_priority,undefined);
+  assert.equal(visible(),false);
+});
+
+test("priority arrow expires without another HA event, even when the header is hidden",async()=>{
+  const {hass,now}=priorityFixture();
+  const card=makeCard();
+  let callback,delay;
+  env.setTimeout=(fn,ms)=>{callback=fn;delay=ms;return 0};
+  env.Date=class extends Date {static now(){return now}};
+  try{
+    card.setConfig({device_id:"example",dhw_priority:true,show_updated:false});
+    card.hass=hass;
+    await card._record.promise;
+    assert.equal(card.board.dataset.route,"tank");
+    assert.equal(delay,150*60000+1);
+    env.Date.now=()=>now+delay;
+    callback();
+    assert.equal(card.board.dataset.route,"none");
+  }finally{
+    env.Date=Date;
+    env.setTimeout=setTimeout;
+  }
+});

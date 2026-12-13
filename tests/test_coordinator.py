@@ -18,7 +18,10 @@ def _install_homeassistant_stubs() -> None:
     core = ModuleType("homeassistant.core")
     exceptions = ModuleType("homeassistant.exceptions")
     helpers = ModuleType("homeassistant.helpers")
+    event = ModuleType("homeassistant.helpers.event")
     update_coordinator = ModuleType("homeassistant.helpers.update_coordinator")
+    util = ModuleType("homeassistant.util")
+    dt = ModuleType("homeassistant.util.dt")
 
     class ConfigEntry:
         pass
@@ -62,13 +65,19 @@ def _install_homeassistant_stubs() -> None:
     exceptions.HomeAssistantError = HomeAssistantError
     update_coordinator.DataUpdateCoordinator = DataUpdateCoordinator
     update_coordinator.UpdateFailed = UpdateFailed
+    event.async_track_point_in_time = lambda hass, action, point_in_time: lambda: None
+    dt.now = lambda: datetime.now(UTC)
+    util.dt = dt
 
     sys.modules.setdefault("homeassistant", homeassistant)
     sys.modules.setdefault("homeassistant.config_entries", config_entries)
     sys.modules.setdefault("homeassistant.core", core)
     sys.modules.setdefault("homeassistant.exceptions", exceptions)
     sys.modules.setdefault("homeassistant.helpers", helpers)
+    sys.modules.setdefault("homeassistant.helpers.event", event)
     sys.modules.setdefault("homeassistant.helpers.update_coordinator", update_coordinator)
+    sys.modules.setdefault("homeassistant.util", util)
+    sys.modules.setdefault("homeassistant.util.dt", dt)
 
 
 _install_homeassistant_stubs()
@@ -272,7 +281,7 @@ class FakeApi:
 def _coordinator(api: FakeApi | None = None) -> ElcoDataUpdateCoordinator:
     coordinator = ElcoDataUpdateCoordinator(
         FakeHass(),
-        SimpleNamespace(),
+        SimpleNamespace(async_on_unload=lambda _cb: None),
         api or FakeApi(),
         3600,
     )

@@ -2,6 +2,14 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b4
+
+- Show the current Galevo hot-water target on the Flow card. A read-only sensor follows the weekly comfort and economy periods locally, even when the period sensor is disabled. The water-heater control still edits comfort in Time Based mode.
+- Add an optional tank arrow for Galevo EM20 systems with a confirmed hot-water priority valve. Enable **Estimated DHW charging** on the device, then **Prefer hot water during estimated charging** under **Diagram appearance**. The switch defaults to off. Direct Q3, zone states and charging detection are unchanged.
+- Retire the temporary BSB meter-check button and its reports, remove duplicate debug messages and keep the external meter rows and optional API recovery from earlier betas.
+
+Thanks to @lodzen for the schedule and timer work in #43 and the field observations in #42 and #45. This beta leaves the proposed changes to target writes, charging detection (#44) and zone activity open for further validation.
+
 ## 0.5.16b3
 
 - Move optional electricity readings into the heat pump panel alongside ΔT and maintenance. Each selected sensor adds one row. Existing meter selections carry over.

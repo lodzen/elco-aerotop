@@ -205,7 +205,7 @@ dialog.maintenance-details button{background:none;color:inherit;border:0;cursor:
 const OPTIONS = Object.freeze({
   layout: "full", palette: "original", density: "standard", pump_symbol:"fan", show_outdoor: true,
   show_updated: false, show_refresh: false, show_enlarge: true,
-  show_targets: true, show_delta: true, show_maintenance: true, animate: true, show_route: true,
+  show_targets: true, show_delta: true, show_maintenance: true, animate: true, show_route: true, dhw_priority: false,
 });
 // Keep catalogs together in the single dashboard resource served by Home Assistant.
 const CARD_MESSAGES = {
@@ -267,6 +267,8 @@ const CARD_MESSAGES = {
     close: "Close",
     animate: "Enable animations",
     show_route: "Show expected water path",
+    dhw_priority: "Prefer hot water during estimated charging",
+    priorityHelp: "Only for systems that divert heat to the tank during charging. Changes the arrows only.",
     hp: "Heat pump",
     hc: "Heating circuit",
     dhw: "Hot water",
@@ -390,6 +392,8 @@ const CARD_MESSAGES = {
     close: "Schließen",
     animate: "Animationen aktivieren",
     show_route: "Erwarteten Wasserweg anzeigen",
+    dhw_priority: "Warmwasser bei geschätzter Ladung bevorzugen",
+    priorityHelp: "Nur für Anlagen mit Warmwasservorrang bei der Speicherladung. Ändert nur die Pfeile.",
     hp: "Wärmepumpe",
     hc: "Heizkreis",
     dhw: "Warmwasser",
@@ -513,6 +517,8 @@ const CARD_MESSAGES = {
     close: "Fermer",
     animate: "Activer les animations",
     show_route: "Afficher le trajet prévu de l’eau",
+    dhw_priority: "Privilégier l’eau chaude pendant la charge estimée",
+    priorityHelp: "Uniquement si la chaleur est dirigée en priorité vers le ballon pendant la charge. Seules les flèches changent.",
     hp: "Pompe à chaleur",
     hc: "Chauffage",
     dhw: "Eau chaude",
@@ -610,7 +616,7 @@ const SOURCES = {
   hkTarget:["sensor:heating_circuit_flow_setpoint_temperature"],
   roomTarget:["sensor:zone_{z}_desired_temperature","climate:zone_{z}_thermostat:temperature"],
   water:["sensor:dhw_current_temperature","water_heater:domestic_hot_water:current_temperature"],
-  waterTarget:["sensor:dhw_target_temperature","number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
+  waterTarget:["sensor:dhw_effective_target_temperature","sensor:dhw_target_temperature","number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
   run:["binary_sensor:heat_pump_running"], controller:["sensor:heat_pump_controller_status"],
   heat:["binary_sensor:zone_{z}_heating_active","climate:zone_{z}_thermostat:hvac_action"],
   request:["binary_sensor:zone_{z}_heat_request"], q3:["binary_sensor:dhw_output_active",ESTIMATED_CHARGING],
@@ -703,7 +709,19 @@ function resolveSources(rows, config, zone) {
     const row=indexed.get(key);
     if(row) result[role]={id:row.entity_id};
   }
-  if (result.q3 && result.q3.id === indexed.get(ESTIMATED_CHARGING)?.entity_id) result.q3.estimated = true;
+  if (result.q3 && result.q3.id === indexed.get(ESTIMATED_CHARGING)?.entity_id) {
+    result.q3.estimated = true;
+    // A priority valve is a property of one installation. Never mix devices or bypass Q3.
+    const local = role => SOURCES[role].some(candidate => {
+      const key = candidate.replace("{z}",zone).split(":").slice(0,2).join(":");
+      return result[role] && indexed.get(key)?.entity_id === result[role].id;
+    });
+    const fault = indexed.get("binary_sensor:controller_error");
+    if (fault) result.controllerError = {id:fault.entity_id};
+    result.q3.priorityEligible = !indexed.has("binary_sensor:dhw_output_active") &&
+      ["run","heat","mode","updated"].every(local) &&
+      ["controller","online","cool"].every(role=>!result[role] || local(role));
+  }
   return result;
 }
 function usesChargingEstimate(hass, binding) {
@@ -805,6 +823,16 @@ const BSB_STATUS = new Map([
   [209, "cooling"], [210, "cooling"],
 ]);
 
+function priorityDeadline(hass, sources, config, now) {
+  if (config.dhw_priority!==true || !sources.q3?.priorityEligible) return null;
+  const value=sample(hass,sources.updated)?.value;
+  if(typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}T/.test(value))return null;
+  const stamp=Date.parse(value);
+  const minutes=Math.min(config.stale_minutes ?? 150,150);
+  if (!Number.isFinite(stamp) || stamp>now || !(minutes>0)) return null;
+  return stamp+minutes*60000;
+}
+
 function operation(hass, sources, config, now) {
   const read = role => String(sample(hass,sources[role])?.value ?? "").trim();
   const raw = read("controller"), mode = read("mode").toLowerCase();
@@ -835,7 +863,13 @@ function operation(hass, sources, config, now) {
   let route="none";
   if (!stop && !special && safeController && running===true && config.show_route!==false) {
     if (heat===true && q3===false && config.layout!=="justTank") route="heat";
-    if (heat===false && q3===true && config.layout!=="justHeat") route="tank";
+    if (q3===true && config.layout!=="justHeat") {
+      const deadline=priorityDeadline(hass,sources,config,now);
+      const priority=heat===true && deadline!==null && now<=deadline &&
+        (!sources.controllerError || flag(hass,sources.controllerError)===false) &&
+        (!sources.cool || cool===false) && (!sources.online || flag(hass,sources.online)===true);
+      if (heat===false || priority) route="tank";
+    }
   }
   return {raw,stop,special,running,heat,request,q3,route,directOn,conflict};
 }
@@ -1066,14 +1100,17 @@ class ElcoHeatPumpCard extends DeviceView {
     const now=Date.now();
     const signals=operation(hass,src,cfg,now);
     const estimated = usesChargingEstimate(hass, src.q3);
-    const snapshot=[cfg,src,lang,hass.locale,unit,notice,signals.stop,estimated,hass.themes?.darkMode,this._refreshing,hass.connection?.connected,
+    const snapshot=[cfg,src,lang,hass.locale,unit,notice,signals.stop,signals.route,estimated,hass.themes?.darkMode,this._refreshing,hass.connection?.connected,
       ...Object.values(src).map(binding=>hass.states[binding.id])];
     if(this._snapshot && snapshot.every((v,i)=>this._snapshot[i]===v) && snapshot.length===this._snapshot.length)return;
     this._snapshot=snapshot;
     clearTimeout(this._ageTimer);
     const timestamp=sample(hass,src.freshness);
-    if(timestamp && !signals.stop){
-      const expiry=Date.parse(timestamp.value)+(cfg.stale_minutes??150)*60000-now+1;
+    if(!signals.stop){
+      const deadlines=[];
+      if(timestamp)deadlines.push(Date.parse(timestamp.value)+(cfg.stale_minutes??150)*60000);
+      if(signals.route==="tank" && signals.heat===true)deadlines.push(priorityDeadline(hass,src,cfg,now));
+      const expiry=Math.min(...deadlines)-now+1;
       if(Number.isFinite(expiry) && expiry>0)this._ageTimer=setTimeout(()=>{this._snapshot=null;this.updateView()},Math.min(expiry,2147483647));
     }
     const t=translator(hass), fmt=numberFormat(hass);
@@ -1233,6 +1270,7 @@ class ElcoHeatPumpEditor extends DeviceView {
     if(data.device_id!==this._sourceDevice){
       if(data.device_id)config.device_id=data.device_id;else delete config.device_id;
       delete config.zone;
+      delete config.dhw_priority;
       delete config.entities;
     }else{
       if(data.zone && Number(data.zone)!==this._zone){
@@ -1254,7 +1292,8 @@ class ElcoHeatPumpEditor extends DeviceView {
     const choices=this._zones.includes(this._zone)?this._zones:[...this._zones,this._zone].sort((a,b)=>a-b);
     const language=profileLanguage(hass);
     const estimated=usesChargingEstimate(hass,this._sources.q3);
-    const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness),estimated]);
+    const priority=this._sources.q3?.priorityEligible===true;
+    const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness),estimated,priority]);
     this.form.hass=hass;
     if(this._structure!==structure){
       const options=(name,keys)=>({...selectField(name,keys.map(value=>({value,label:t(value)}))),required:true});
@@ -1271,7 +1310,7 @@ class ElcoHeatPumpEditor extends DeviceView {
         ...equipment,options("layout",["full","justHeat","justTank"]),
         panel("appearance","mdi:palette-outline",[
           options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"]),
-          options("pump_symbol",["fan","clean_horizon"]),...switches(["show_route","animate"])
+          options("pump_symbol",["fan","clean_horizon"]),...switches(["show_route",...(priority?["dhw_priority"]:[]),"animate"])
         ]),
         panel("headerControls","mdi:tune",switches(["show_outdoor","show_updated","show_refresh","show_enlarge"])),
         panel("visibleReadings","mdi:thermometer",switches(["show_targets","show_delta","show_maintenance"])),
@@ -1303,6 +1342,7 @@ class ElcoHeatPumpEditor extends DeviceView {
         if(field.name==="device_id")return notice && notice!=="loading"?t(notice):"";
         if(field.name==="readings" || field.name==="activity")return t("mapHelp");
         if(field.name==="freshness")return t("freshHelp");
+        if(field.name==="dhw_priority")return t("priorityHelp");
         if(field.name==="meters")return t("meterHelp");
         if(field.name==="mode" && !descriptions.mode)return t("optionalMode");
         if(roles.includes(field.name))return descriptions[field.name]||t("unmapped");

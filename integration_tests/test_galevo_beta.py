@@ -565,11 +565,13 @@ async def test_dhw_scheduled_period_follows_spring_forward_gap(hass, galevo_fixt
     # the first real instant at or past the slice is 03:00 CEST — not 03:30,
     # which a naive wall-clock conversion of the nonexistent 02:30 would arm.
     assert hass.states.get(entity_id).state == "reduced"
+    assert float(hass.states.get(_target_id(hass)).state) == 40
 
     freezer.move_to("2026-03-29T01:00:30Z")  # 03:00:30 CEST, just past the jump
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "comfort"
+    assert float(hass.states.get(_target_id(hass)).state) == 53
 
 
 @pytest.mark.freeze_time("2026-10-25T00:15:00Z", real_asyncio=True)
@@ -579,12 +581,14 @@ async def test_dhw_scheduled_period_follows_autumn_repeated_hour(hass, galevo_fi
 
     # Sunday 2026-10-25, 02:15 CEST (first pass): reduced before the slice.
     assert hass.states.get(entity_id).state == "reduced"
+    assert float(hass.states.get(_target_id(hass)).state) == 40
 
     # 02:31 CEST: the first pass through 02:30 flips the entity to comfort.
     freezer.move_to("2026-10-25T00:31:00Z")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "comfort"
+    assert float(hass.states.get(_target_id(hass)).state) == 53
 
     # 02:01 CET after the rollback: the repeated hour restarted below the
     # slice start, so the evaluation flips back to reduced.
@@ -592,12 +596,14 @@ async def test_dhw_scheduled_period_follows_autumn_repeated_hour(hass, galevo_fi
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "reduced"
+    assert float(hass.states.get(_target_id(hass)).state) == 40
 
     # 02:31 CET: the second pass through 02:30 flips to comfort for good.
     freezer.move_to("2026-10-25T01:31:00Z")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "comfort"
+    assert float(hass.states.get(_target_id(hass)).state) == 53
 
 
 @pytest.mark.parametrize(
@@ -637,6 +643,7 @@ async def test_dhw_scheduled_period_rejects_unusable_programs_and_recovers(
     # A structurally unusable program publishes nothing rather than a partial
     # or truncated interpretation — and must not raise while decoding.
     assert hass.states.get(entity_id).state == "unavailable"
+    assert hass.states.get(_target_id(hass)).state == "unavailable"
 
     # The next valid program revision recovers the sensor without reload.
     api.async_get_galevo_time_prog.side_effect = lambda program: (
@@ -645,6 +652,7 @@ async def test_dhw_scheduled_period_rejects_unusable_programs_and_recovers(
     await coordinator.async_refresh_deferred_discovery()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(entity_id).state == "comfort"
+    assert float(hass.states.get(_target_id(hass)).state) == 53
 
 
 async def test_dhw_scheduled_period_requires_dhw_items(hass, galevo_fixture):
@@ -1750,3 +1758,133 @@ async def test_manual_gateway_validates_a_bsb_snapshot_and_rejects_unsupported_f
         assert result["errors"] == {"base": "unsupported_controller"}
         api.async_get_data.assert_not_awaited()
     api.async_list_plants.assert_not_awaited()
+
+
+def _target_id(hass, key="dhw_effective_target_temperature"):
+    entity = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{GATEWAY_ID}_{key}")
+    assert entity
+    return entity
+
+
+@pytest.mark.freeze_time("2026-12-07T04:00:00Z", real_asyncio=True)
+async def test_read_only_target_timer_independent_of_period_entity(hass, galevo_fixture, freezer):
+    api, entry, _ = galevo_fixture
+    # Isolate the local timer from scheduled hourly polls during the time jumps.
+    hass.config_entries.async_update_entry(entry, pref_disable_polling=True)
+    er.async_get(hass).async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{GATEWAY_ID}_dhw_scheduled_period",
+        config_entry=entry,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    period = await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+    assert hass.states.get(period) is None
+    target = _target_id(hass)
+    static = _target_id(hass, "dhw_target_temperature")
+    coordinator = entry.runtime_data
+    snapshot = coordinator.data
+    last = coordinator.last_successful_update
+    sequence = coordinator.em20_status_sequence
+    api.reset_mock()
+    for instant, expected in (
+        ("2026-12-07T04:44:59Z", 40),
+        ("2026-12-07T04:45:00Z", 53),
+        ("2026-12-07T18:00:00Z", 40),
+    ):
+        freezer.move_to(instant)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert float(hass.states.get(target).state) == expected
+        assert float(hass.states.get(static).state) == 53
+        assert coordinator.data is snapshot
+        assert coordinator.last_successful_update == last
+        assert coordinator.em20_status_sequence == sequence
+        assert coordinator._dhw_transition_unsub is not None
+        assert not api.method_calls
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert coordinator._dhw_transition_unsub is None
+
+
+@pytest.mark.freeze_time("2026-12-07T04:00:00Z", real_asyncio=True)
+async def test_reduced_display_does_not_redirect_comfort_write(hass, galevo_fixture):
+    api, _, items = galevo_fixture
+    items["DhwTemp:0"] = {"value": 55}
+    await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+    target = _target_id(hass)
+    heater = er.async_get(hass).async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+    assert float(hass.states.get(target).state) == 40
+    assert hass.states.get(heater).attributes["temperature"] == 53
+
+    def write(plant, *, comfort, reduced, mode):
+        assert (comfort, reduced, mode) == (54, None, None)
+        assert plant.dhw_reduced_temperature.value == 40
+        items["DhwTimeProgComfortTemp:0"]["value"] = comfort
+
+    api.async_set_galevo_dhw_settings.side_effect = write
+    await hass.services.async_call(
+        "water_heater", "set_temperature", {"entity_id": heater, "temperature": 54}, blocking=True
+    )
+    api.async_set_galevo_dhw_settings.assert_awaited_once()
+    assert hass.states.get(heater).attributes["temperature"] == 54
+    assert float(hass.states.get(target).state) == 40
+
+
+@pytest.mark.freeze_time("2026-12-07T04:00:00Z", real_asyncio=True)
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"IsDhwBoost:0": {"value": True}}, 53),
+        ({"IsDhwBoost:0": {"value": "off"}}, 40),
+        ({"IsDhwBoost:0": {"value": "invalid"}}, None),
+        ({"IsDhwBoost:0": {"value": 2}}, None),
+        ({"IsDhwBoost:0": {"value": 1, "error": True}}, None),
+        ({"DhwMode:0": {"value": 0}, "IsDhwBoost:0": {"value": True}}, None),
+        ({"DhwMode:0": {"value": 2}, "DhwTemp:0": {"value": 55}}, 55),
+        ({"DhwMode:0": {"value": 2}}, None),
+        ({"DhwMode:0": {"value": 1.5}}, None),
+        ({"DhwMode:0": {"value": 99}}, None),
+        ({"DhwMode:0": {"value": True}}, None),
+        ({"DhwTimeProgEconomyTemp:0": {"value": "nan"}}, None),
+        ({"DhwTimeProgEconomyTemp:0": {"value": "40,5", "readOnly": True}}, 40.5),
+        ({"DhwTimeProgEconomyTemp:0": {"value": 42, "error": True}}, None),
+        ({"DhwTimeProgComfortTemp:0": {"value": None}}, 40),
+    ],
+)
+async def test_effective_dhw_target_sources_and_recovery(hass, galevo_fixture, changes, expected):
+    _, entry, items = galevo_fixture
+    await _setup_dhw_schedule_sensor(hass, galevo_fixture)
+    target = _target_id(hass)
+    items.update(changes)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(target)
+    if expected is None:
+        assert state.state == "unavailable"
+    else:
+        assert float(state.state) == expected
+    items.clear()
+    items.update(_scheduled_dhw_items())
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert float(hass.states.get(target).state) == 40
+
+
+@pytest.mark.parametrize(
+    ("mode", "boost", "expected"), [(2, False, 55), (1, True, 53), (1, False, None)]
+)
+async def test_effective_dhw_target_without_program(hass, galevo_fixture, mode, boost, expected):
+    _, entry, items = galevo_fixture
+    items.update(_scheduled_dhw_items(mode=mode))
+    items["DhwTemp:0"] = {"value": 55}
+    items["IsDhwBoost:0"] = {"value": boost}
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(_target_id(hass))
+    if expected is None:
+        assert state.state == "unavailable"
+    else:
+        assert float(state.state) == expected
+    assert entry.runtime_data._dhw_transition_unsub is None

@@ -55,7 +55,9 @@ See the heat pump, heating circuit and hot-water tank in one diagram. Follow the
 
 After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
 
-On **Galevo EM20**, open the ELCO device in Home Assistant and enable **Estimated DHW charging** in its entity list. This sensor is disabled by default. With automatic source selection, the card then shows **Charging (estimated)** when the sensor turns on and highlights the tank route when the heat pump is running and the heating circuit is inactive.
+On **Galevo EM20**, open the ELCO device in Home Assistant and enable **Estimated DHW charging** in its entity list. This sensor is disabled by default. With automatic source selection, the card then shows **Charging (estimated)** when the sensor turns on and highlights the tank route when the heat pump is running and the heating circuit is inactive. If your system diverts heat to the tank during charging, an optional [priority setting](docs/flow-card.md#hot-water-priority) can also show the tank route while the circuit still reports active.
+
+On **Galevo**, the card shows the current hot-water target from the schedule when available. In Time Based mode the water-heater control still edits comfort. Use the separate economy control to change the reduced target.
 
 On BSB gateways with maintenance sensors, tap **Maintenance** in the heat pump panel to see both controller messages and their priorities. Under **Edit card → Readings and maintenance**, you can show or hide **Maintenance** and **Difference ΔT** independently.
 
@@ -139,16 +141,13 @@ matching monthly data for a complete January–December period. BSB's **Yearly p
 comes from the controller and can be enabled under Diagnostics. The
 [energy-history reference](docs/entities.md#energy-history-entities) explains the calculation,
 supported periods, and availability. See [BSB generator counters and metering](docs/entities.md#bsb-generator-counters-and-metering)
-for the optional cumulative readings and diagnostic beta recovery behavior. On BSB heat pumps
-the beta can recover individual readings when the combined energy request returns HTTP 500.
+for the optional cumulative readings. On BSB heat pumps the integration can recover individual readings when the combined energy request returns HTTP 500.
 It also pauses repeatedly failing optional requests without changing the configured poll interval.
 
-On BSB heat pumps, **Read meter settings for diagnostics** runs a one-time, read-only
-[meter configuration check](docs/entities.md#read-meter-settings-for-diagnostics).
 For a separate electricity meter, select the existing Home Assistant sensors under
 [External electricity meter](docs/flow-card.md#external-electricity-meter) in the Flow card editor.
 Each selected reading appears in the heat pump panel above ΔT and maintenance.
-Both features are optional. Without a meter selection the layout stays the same.
+Without a meter selection the layout stays the same.
 The card uses existing entities and leaves Energy statistics unchanged.
 
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a

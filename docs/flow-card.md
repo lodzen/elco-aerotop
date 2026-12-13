@@ -51,7 +51,7 @@ entities:
 
 In the screenshot, the compressor is on and the heating circuit is active. The orange supply and turquoise return trace the expected route through the house. The heat pump reports 43.4 °C supply and 35.3 °C return, a difference of 8.1 K. The circuit supply is 43.3 °C. Its room target is 23.0 °C in Automatic mode. The hot-water output (Q3) is off, so the tank coil is gray. The tank is at 47.8 °C with a comfort target of 48.0 °C.
 
-The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor. The tank target follows the integration’s domestic hot-water target when available, with the comfort number or water-heater target as fallbacks.
+The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor. On Galevo the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
 
 ### When a reading appears
 
@@ -88,7 +88,7 @@ With current, consistent readings, normal heating operation and **Show expected 
 |---|---|---|---|---|
 | Running | Yes | Off | House | Supply to house and return to pump |
 | Running | No | On | Tank | Supply to tank and return to pump |
-| Running | Yes | On | House and tank | Gray. The two signals do not identify how flow is divided. |
+| Running | Yes | On | House and tank | Gray by default. See [Hot-water priority](#hot-water-priority). |
 | Running | No | Off | Neither | Gray. Neither destination is indicated. |
 | Idle | Yes | Off | House | Gray. The circuit still reports active. |
 | Idle | No | On | Tank | Gray. The tank signal alone does not establish pump operation. |
@@ -98,6 +98,14 @@ With current, consistent readings, normal heating operation and **Show expected 
 **Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank shows **Output on (Q3)**, **Output off (Q3)** or **Output unknown (Q3)** according to the controller’s output command. An unavailable temperature reads **N/A**.
 
 **Galevo EM20 charging estimate.** To use it, enable **Estimated DHW charging** on the ELCO device in Home Assistant. The card automatically selects it when the device has no enabled Q3 entity. The tank reads **Charging (estimated)**, **Idle (estimated)** or **Unknown (estimated)**. The source also appears under **Operating status sources** in the editor. An explicit selection takes priority. Clearing it restores automatic matching. If the selected source temporarily goes unavailable, the card keeps that source, shows its unknown status and clears the connecting pipes. The weekly Comfort/Reduced period does not indicate charging.
+
+### Hot-water priority
+
+Leave **Prefer hot water during estimated charging** off unless your installer or hydraulic diagram confirms that the valve diverts heat to the tank during charging. With it on, the connecting arrows point to the tank when the pump is running, the circuit is active and the charging estimate is on. The circuit still reads **Active** and the tank still says **Charging (estimated)**. The setting affects only the diagram.
+
+Enable **Estimated DHW charging** on a Galevo EM20 device first. The switch appears under **Diagram appearance** when the card can match the estimate, heat pump mode, running state, heating activity and update timestamp to the same device without an enabled Q3. The YAML option is `dhw_priority: true`. Selecting a different device in the editor clears it.
+
+The extra arrow requires a heating mode and a successful update within 150 minutes or the configured maximum age if shorter. It disappears when that time expires. Missing or conflicting inputs, a reported fault, cooling or defrost prevent the extra arrow.
 
 **Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. The hot-water signal can still highlight the tank coil. Either heat pump symbol can animate during cooling or defrost if operation is reported. The symbol is still when the pump is idle or reports a fault. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 

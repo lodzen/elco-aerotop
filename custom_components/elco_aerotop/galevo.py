@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .models import ElcoData, galevo_item_available, parse_number
+from .const import SYSTEM_TYPE_GALEVO
+from .models import ElcoData, galevo_item_available, galevo_item_switch_value, parse_number
 
 # Raw Galevo eDhwMode value of the DhwMode data item: only Time Based mode
 # follows the weekly program (0=Disabled heats nothing, 2=Always active has
@@ -215,6 +216,31 @@ def dhw_scheduled_period(data: ElcoData, moment: datetime) -> str | None:
         return DHW_SETPOINT_COMFORT
     if level == 0:
         return DHW_SETPOINT_REDUCED
+    return None
+
+
+def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float | None:
+    """Derive a read-only Galevo target without changing the editable setpoint."""
+    if data.discovery.system_type != SYSTEM_TYPE_GALEVO:
+        return None
+    mode = system_item_number(data, "DhwMode")
+    if mode == 2:  # Always active has a separate permanent setpoint.
+        return data.plant.dhw_always_temperature.value
+    if mode != _DHW_MODE_TIME_BASED:
+        return None
+    boost = data.discovery.system_item("IsDhwBoost")
+    if boost is not None:
+        active = galevo_item_switch_value(boost)
+        raw = boost.get("value")
+        if active is None or (isinstance(raw, int | float) and raw not in (0, 1)):
+            return None
+        if active:
+            return data.plant.dhw_comfort_temperature.value
+    period = dhw_scheduled_period(data, moment)
+    if period == DHW_SETPOINT_COMFORT:
+        return data.plant.dhw_comfort_temperature.value
+    if period == DHW_SETPOINT_REDUCED:
+        return data.plant.dhw_reduced_temperature.value
     return None
 
 

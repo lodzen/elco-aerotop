@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -19,8 +17,6 @@ from .control_mapping import dhw_modes_are_mapped, zone_modes_are_mapped
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .models import bsb_point_available, bsb_point_value, galevo_item_writable
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class ElcoDhwModeSelect(ElcoAerotopEntity, SelectEntity):
@@ -141,7 +137,6 @@ class ElcoPlantModeSelect(ElcoAerotopEntity, SelectEntity):
         )
         if value is None:
             raise ValueError(f"Unsupported plant mode: {option}")
-        _LOGGER.debug("Plant mode select: %r -> value %s", option, value)
         await self.coordinator.async_set_plant_mode(value)
 
 

@@ -48,8 +48,6 @@ async def test_live_measurements_partial_data_failure_and_recovery(hass, monkeyp
         assert state.attributes["device_class"] == device_class
         assert state.attributes["state_class"] == "measurement"
     cop_key = "heat_pump_instantaneous_cop"
-    assert coordinator.live_metering_quality()[cop_key] == "out_of_service"
-    assert coordinator.live_metering_quality()["heat_pump_heat_output"] == "available"
     assert entity_id(hass, cop_key) is None
     output_id = entity_id(hass, "heat_pump_heat_output")
     samples.pop("334296")
@@ -59,8 +57,6 @@ async def test_live_measurements_partial_data_failure_and_recovery(hass, monkeyp
     assert hass.states.get(output_id).state == "unavailable"
     cop_id = entity_id(hass, cop_key)
     assert float(hass.states.get(cop_id).state) == 3.7
-    assert coordinator.live_metering_quality()[cop_key] == "available"
-    assert coordinator.live_metering_quality()["heat_pump_heat_output"] == "missing"
     assert "unit_of_measurement" not in hass.states.get(cop_id).attributes
     await coordinator.async_refresh_deferred_discovery()
     assert float(hass.states.get(cop_id).state) == 3.7

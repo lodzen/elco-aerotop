@@ -117,27 +117,6 @@ confirms the displayed lines and units. It showed four measurements and dashes f
 Read Remocon's engineering values directly, without applying a raw bus scaling factor.
 No live power or flow address is included in the writable allowlist.
 
-### Meter configuration check
-
-Only the diagnostic button on a confirmed BSB heat pump requests the following points.
-Each request reads one address through `ReadDataPoints`. The table uses the pinned
-BSB-LAN encoding above. These candidates require confirmation on each controller.
-
-| Line | Catalogue command | Remocon address | Meaning |
-|---|---|---|---|
-| 3090 | `0x053D1088` | 331912 | Heat pulse input code |
-| 3095 | `0x053D12B7` | 332471 | Flow sensor input code |
-| 3097 | `0x053D108C` | 331916 | Configured heating flow, L/h |
-| 3098 | `0x053D108D` | 331917 | Configured hot-water flow, L/h |
-| 3100 | `0x053D108E` | 331918 | Energy pulse input code |
-| 3109 | `0x053D12B8` | 332472 | Electric heater accounting code |
-
-3108 has conflicting device-specific mappings. The pinned catalogue has no verified
-3197 mapping. Neither is requested. The check stops on authentication errors, server
-retry delays, transport failures and timeouts. An isolated HTTP 500 without a retry
-delay affects only that line. Results are diagnostic only. The six addresses are absent
-from both the polling groups and the writable allowlist.
-
 ### BSB generator counters and metering
 
 The BSB-LAN catalogue and address encoding identify these read-only datapoints. The integration
@@ -298,6 +277,13 @@ Whether the comfort or reduced setpoint is operative can therefore only be deriv
 evaluating the `timeProgs/{gw}/7` weekly program (`plans[].days` numbered Sunday=0,
 `slices[].from` in minutes after midnight plant-local time, `temp` 0=reduced/1=comfort),
 not from any reported data item.
+
+One coordinator timer updates the scheduled period and the effective target at the next
+local change, including daylight-saving transitions. It leaves the capture timestamp and
+EM20 sample sequence untouched. In Time Based mode the display takes the selected value
+from `DhwTimeProgComfortTemp` or `DhwTimeProgEconomyTemp`. A confirmed `IsDhwBoost`
+selects comfort in this mode. Always active uses `DhwTemp`. These rules apply only to
+the derived reading. The existing controls retain their original write destinations.
 
 Verified against a live Galevo gateway (`tools/remocon_probe.py`, `captures/`): `dataItems`,
 `zones/{1..3}`, `systemState`, `timeProgs/{1,7}`, `menuItems`, `busDevices`, `gatewayInfo`,

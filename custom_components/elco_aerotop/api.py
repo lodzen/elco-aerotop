@@ -273,7 +273,6 @@ class ElcoApiClient:
         async with self._auth_lock:
             if self._authenticated:
                 return
-            _LOGGER.debug("Remocon R2 login started")
             try:
                 response = await self._session.get(
                     self._url(LOGIN_PATH),
@@ -318,7 +317,6 @@ class ElcoApiClient:
                 if not payload.get("ok"):
                     raise ElcoAuthenticationError("Wrong username or password")
                 self._authenticated = True
-                _LOGGER.debug("Remocon R2 login succeeded")
             except ElcoApiError as err:
                 self._authenticated = False
                 _LOGGER.debug("Remocon R2 login failed: %s", type(err).__name__)
@@ -378,7 +376,6 @@ class ElcoApiClient:
         if not self._authenticated:
             await self.async_login()
         operation = self._operation(path)
-        _LOGGER.debug("Remocon %s %s", method, operation)
         try:
             response = await self._session.request(
                 method,
@@ -445,7 +442,6 @@ class ElcoApiClient:
         async with self._mobile_auth_lock:
             if self._mobile_token is not None:
                 return
-            _LOGGER.debug("Remocon mobile login started")
             try:
                 response = await self._session.post(
                     self._url(MOBILE_LOGIN_PATH),
@@ -459,7 +455,6 @@ class ElcoApiClient:
                 if not isinstance(token, str) or not token:
                     raise ElcoAuthenticationError("Mobile login did not return a token")
                 self._mobile_token = token
-                _LOGGER.debug("Remocon mobile login succeeded")
             except ElcoApiError as err:
                 self._mobile_token = None
                 _LOGGER.debug("Remocon mobile login failed: %s", type(err).__name__)
@@ -486,7 +481,6 @@ class ElcoApiClient:
             await self._async_mobile_login()
         token = self._mobile_token
         operation = self._operation(path)
-        _LOGGER.debug("Remocon mobile %s %s", method, operation)
         try:
             response = await self._session.request(
                 method,
@@ -757,7 +751,7 @@ class ElcoApiClient:
                     or deadline - loop.time() <= _SAFE_READ_RETRY_DELAY_SECONDS
                 ):
                     raise
-                _LOGGER.debug("Retrying %s after: %s", what, err)
+                _LOGGER.debug("Retrying %s after: %s", what, type(err).__name__)
                 await asyncio.sleep(_SAFE_READ_RETRY_DELAY_SECONDS)
         if last_error is not None:
             raise last_error
@@ -1200,7 +1194,7 @@ class ElcoApiClient:
                 err.status == 429 or err.retry_after is not None
             ):
                 raise
-            _LOGGER.debug("Galevo zone %s data unavailable: %s", zone_number, err)
+            _LOGGER.debug("Galevo zone %s data unavailable: %s", zone_number, type(err).__name__)
             return None
 
     async def async_get_menu_items(
@@ -1393,7 +1387,7 @@ class ElcoApiClient:
                     or deadline - loop.time() <= _SAFE_READ_RETRY_DELAY_SECONDS
                 ):
                     raise
-                _LOGGER.debug("Retrying Remocon BSB command read after: %s", err)
+                _LOGGER.debug("Retrying Remocon BSB command read after: %s", type(err).__name__)
                 await asyncio.sleep(_SAFE_READ_RETRY_DELAY_SECONDS)
 
         if last_error is not None:
@@ -1505,7 +1499,7 @@ class ElcoApiClient:
                     or deadline - loop.time() <= _SAFE_READ_RETRY_DELAY_SECONDS
                 ):
                     raise
-                _LOGGER.debug("Retrying complete Remocon GetData after: %s", err)
+                _LOGGER.debug("Retrying complete Remocon GetData after: %s", type(err).__name__)
                 await asyncio.sleep(_SAFE_READ_RETRY_DELAY_SECONDS)
 
         if last_error is not None:

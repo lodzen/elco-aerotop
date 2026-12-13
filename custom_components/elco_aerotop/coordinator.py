@@ -7,14 +7,16 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     ElcoApiClient,
@@ -36,7 +38,6 @@ from .const import (
     BSB_DISCOVERY_GROUPS,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
-    BSB_METER_CONFIGURATION,
     BSB_METERING_GROUPS,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
@@ -52,6 +53,7 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
+from .galevo import next_time_program_transition
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -66,7 +68,6 @@ from .models import (
     galevo_item_available,
     galevo_item_switch_value,
     galevo_item_writable,
-    parse_number,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
 
@@ -109,17 +110,6 @@ def _point_problem(point: Any) -> str | None:
     if not bsb_point_available(point):
         return "controller_error"
     return None
-
-
-def _meter_setting(line: str, point: Any) -> dict[str, Any]:
-    """Keep only numeric values. Never expose labels, response text or extra fields."""
-    if problem := _point_problem(point):
-        return {"status": problem}
-    value = parse_number(point.get("valueAsNumber"))
-    low, high = (10, 60000) if line in {"3097", "3098"} else (0, 255)
-    if value is None or not value.is_integer() or not low <= value <= high:
-        return {"status": "invalid_value"}
-    return {"status": "available", "value": int(value)}
 
 
 def _classify_energy(points: dict[str, Any], status: dict[str, str], *, individual: bool) -> None:
@@ -226,12 +216,45 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._probe_failures: dict[str, tuple[str, float]] = {}
         self._energy_retry_at = 0.0
         self._energy_skipped: dict[str, str] = {}
-        self._meter_task: asyncio.Task[None] | None = None
-        self._meter_retry_at = 0.0
-        self.metering_check: dict[str, Any] = {"status": "not_requested"}
         self._gateway_retry_not_before = 0.0
         self.last_successful_update: datetime | None = None
         self._successful_update_listeners: set[Callable[[], None]] = set()
+        self._dhw_transition_unsub: Callable[[], None] | None = None
+        entry.async_on_unload(self._cancel_dhw_transition_timer)
+
+    def _cancel_dhw_transition_timer(self) -> None:
+        """Drop the pending weekly-program boundary wakeup, if any."""
+        if self._dhw_transition_unsub is not None:
+            self._dhw_transition_unsub()
+            self._dhw_transition_unsub = None
+
+    def _rearm_dhw_transition_timer(self) -> None:
+        """Notify schedule consumers locally, even with the period sensor disabled."""
+        self._cancel_dhw_transition_timer()
+        data = self.data
+        if self.unloading or data is None or data.discovery.system_type != SYSTEM_TYPE_GALEVO:
+            return
+        transition = next_time_program_transition(data.discovery.schedules, "Dhw", dt_util.now())
+        if transition is None:
+            return
+        self._dhw_transition_unsub = async_track_point_in_time(
+            self.hass, self._dhw_transition_reached, transition
+        )
+
+    @callback
+    def _dhw_transition_reached(self, _now: datetime) -> None:
+        """Republish the unchanged snapshot so time-derived state re-evaluates."""
+        self._dhw_transition_unsub = None
+        if self.unloading:
+            return
+        self.async_update_listeners()
+        self._rearm_dhw_transition_timer()
+
+    @callback
+    def async_set_updated_data(self, data: ElcoData) -> None:
+        """Publish and re-arm the program-boundary wakeup for the fresh snapshot."""
+        super().async_set_updated_data(data)
+        self._rearm_dhw_transition_timer()
 
     @callback
     def async_add_successful_update_listener(
@@ -293,7 +316,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     self._probe_failures[name] = (reason, now + delay)
                 else:
                     self._probe_failures.pop(name, None)
-            elif not name.startswith((_ENERGY_PROBE, "meter_check:")) and not isinstance(
+            elif not name.startswith(_ENERGY_PROBE) and not isinstance(
                 err, ElcoAuthenticationError
             ):
                 reason = type(err).__name__
@@ -522,7 +545,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 delay = source.retry_after or _DEFAULT_RATE_LIMIT_DELAY
                 self._optional_retry_not_before = loop.time() + delay
                 self._record_gateway_backoff(delay)
-            _LOGGER.debug("Deferred Remocon discovery stopped after: %s", source)
+            _LOGGER.debug("Deferred Remocon discovery stopped after: %s", _failure_reason(source))
 
     async def _async_refresh_deferred_discovery(self, *, refresh_core: bool = False) -> None:
         """Refresh slow read-only families after config-entry setup has completed."""
@@ -895,7 +918,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         except (ElcoApiError, TimeoutError) as err:
             if isinstance(err, ElcoApiError):
                 self._record_response_backoff(err)
-            _LOGGER.debug("Heat-pump status readings unavailable: %s", err)
+            _LOGGER.debug("Heat-pump status readings unavailable: %s", _failure_reason(err))
 
         if em20_batch_completed:
             self.em20_status_sequence += 1
@@ -952,86 +975,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         )
         self.data = replace(current, discovery=discovery)
         self.async_update_listeners()
-
-    @property
-    def supports_meter_check(self) -> bool:
-        """Only verified BSB heat pumps may request configuration diagnostics."""
-        return (
-            self._system_type() == SYSTEM_TYPE_BSB
-            and self._features is not None
-            and self._features.get("hpSys") is True
-        )
-
-    def live_metering_quality(self) -> dict[str, str]:
-        """Summarize the last generator sample without polling or inferring support."""
-        if not self.supports_meter_check or self.data is None:
-            return {}
-        readings = self.data.discovery.bsb_live_points
-        quality = {}
-        for key, address in BSB_LIVE_POINTS.items():
-            point = readings.get(address)
-            quality[key] = _point_problem(point) or (
-                "available" if bsb_live_number(point) is not None else "invalid_value"
-            )
-        return quality
-
-    @callback
-    def start_meter_check(self) -> None:
-        """Queue one pass independently of scheduled discovery and core polling."""
-        if (
-            not self.supports_meter_check
-            or self.unloading
-            or not self.last_update_success
-            or self._command_lock.locked()
-            or self._gateway_backoff()
-            or (self._meter_task is not None and not self._meter_task.done())
-            or asyncio.get_running_loop().time() < self._meter_retry_at
-        ):
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="meter_check_busy")
-        self.metering_check = {"status": "queued", "lines": {}}
-        self._meter_task = self.hass.async_create_background_task(
-            self._async_check_meter(), f"{DOMAIN} metering configuration", eager_start=False
-        )
-
-    async def _async_check_meter(self) -> None:
-        """Serialize a fixed read-only allowlist. Commands and unloading take priority."""
-        report = self.metering_check
-        try:
-            async with self._discovery_lock:
-                report["status"] = "running"
-                report["started"] = datetime.now(UTC).isoformat()
-                self._meter_retry_at = asyncio.get_running_loop().time() + 900
-                for line, address in BSB_METER_CONFIGURATION.items():
-                    if (
-                        self.unloading
-                        or self._command_lock.locked()
-                        or not self.last_update_success
-                        or not self.supports_meter_check
-                        or self._gateway_backoff()
-                    ):
-                        return
-                    status: dict[str, str] = {}
-                    probe = f"meter_check:{line}"
-                    try:
-                        result = await self._async_serialized_optional_probe(
-                            probe,
-                            lambda address=address: self.api.async_get_bsb_points((address,)),
-                            status,
-                            timeout_seconds=_BSB_PROBE_TIMEOUT,
-                        )
-                    except _OptionalDiscoveryAborted as err:
-                        report["lines"][line] = {"status": _failure_reason(err.error)}
-                        return
-                    if isinstance(result, dict):
-                        report["lines"][line] = _meter_setting(line, result.get(address))
-                    else:
-                        report["lines"][line] = {"status": status[probe]}
-                        if status[probe] != "unavailable:http_500" or self._gateway_backoff():
-                            return
-                report["status"] = "completed"
-        finally:
-            if report["status"] in {"queued", "running"}:
-                report["status"] = "interrupted"
+        self._rearm_dhw_transition_timer()
 
     def start_deferred_discovery(self, *, refresh_core: bool = False) -> None:
         """Start one managed background discovery task if none is running."""
@@ -1104,13 +1048,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         current_task = asyncio.current_task()
         tasks = [
             task
-            for task in (self._background_discovery_task, self._hp_status_task, self._meter_task)
+            for task in (self._background_discovery_task, self._hp_status_task)
             if task is not None and not task.done() and task is not current_task
         ]
         for task in tasks:
             task.cancel()
-        if self._meter_task in tasks:
-            self.metering_check["status"] = "interrupted"
         for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
@@ -1122,7 +1064,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
     def cancel_deferred_discovery(self) -> None:
         """Cancel entry-owned discovery during unload."""
-        for task in (self._background_discovery_task, self._hp_status_task, self._meter_task):
+        for task in (self._background_discovery_task, self._hp_status_task):
             if task is not None:
                 task.cancel()
 
@@ -1516,7 +1458,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         verify_success: bool = False,
     ) -> HomeAssistantError | None:
         """Run one write and verify state instead of replaying an ambiguous failure."""
-        _LOGGER.debug("Remocon write started: %s", description)
         try:
             await write()
         except (ElcoConnectionError, ElcoResponseError) as err:
@@ -1526,7 +1467,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             _LOGGER.debug(
                 "Remocon write %s returned an ambiguous error; reconciling: %s",
                 description,
-                err,
+                _failure_reason(err),
             )
             if self._gateway_backoff():
                 raise HomeAssistantError(

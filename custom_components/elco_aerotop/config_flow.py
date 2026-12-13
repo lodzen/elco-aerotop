@@ -171,7 +171,7 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except ElcoAuthenticationError:
             return {"base": "invalid_auth"}
         except (ElcoConnectionError, ElcoResponseError) as err:
-            _LOGGER.debug("Unable to connect to Remocon during setup: %s", err)
+            _LOGGER.debug("Unable to connect to Remocon during setup: %s", type(err).__name__)
             return {"base": "cannot_connect"}
         except Exception:  # noqa: BLE001 - config flows must turn unknown API errors into UI errors
             _LOGGER.exception("Unexpected error while validating the Remocon connection")
@@ -220,7 +220,7 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except ElcoAuthenticationError:
                 errors["base"] = "invalid_auth"
             except (ElcoConnectionError, ElcoResponseError) as err:
-                _LOGGER.debug("Unable to connect to Remocon during setup: %s", err)
+                _LOGGER.debug("Unable to connect to Remocon during setup: %s", type(err).__name__)
                 errors["base"] = "cannot_connect"
             except Exception:  # noqa: BLE001 - config flows must turn unknown API errors into UI errors
                 _LOGGER.exception("Unexpected error while validating the Remocon connection")
@@ -310,7 +310,9 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except ElcoAuthenticationError:
                 errors["base"] = "invalid_auth"
             except (ElcoConnectionError, ElcoResponseError) as err:
-                _LOGGER.debug("Unable to connect to Remocon during reauthentication: %s", err)
+                _LOGGER.debug(
+                    "Unable to connect to Remocon during reauthentication: %s", type(err).__name__
+                )
                 errors["base"] = "cannot_connect"
             else:
                 return self.async_update_reload_and_abort(entry, data_updates=user_input)

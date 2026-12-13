@@ -224,7 +224,8 @@ These appear under Sensors and are enabled by default.
 | Outside temperature | `sensor.<device>_outside_temperature` | °C | Reading or outdoor-probe capability exists |
 | Domestic hot water temperature | `sensor.<device>_domestic_hot_water_temperature` | °C | Reading or DHW-probe capability exists |
 | Domestic hot water operation | `sensor.<device>_domestic_hot_water_operation` | — | Galevo reports the current hot-water mode |
-| Domestic hot water target temperature | `sensor.<device>_domestic_hot_water_target_temperature` | °C | Galevo reports the target for the current mode |
+| Domestic hot water target temperature | `sensor.<device>_domestic_hot_water_target_temperature` | °C | Galevo scheduled comfort or the permanent target |
+| Domestic hot water effective target temperature | `sensor.<device>_dhw_effective_target_temperature` | °C | Read-only Galevo target for the current period or mode |
 | Domestic hot water scheduled period | `sensor.<device>_dhw_scheduled_period` | — | Galevo Time Based mode and weekly program are available |
 | Plant mode status | `sensor.<device>_plant_mode_status` | — | Galevo returns `PlantMode` |
 | Heating circuit pressure | `sensor.<device>_heating_circuit_pressure` | bar | System data or BSB pressure fallback is supported |
@@ -248,6 +249,14 @@ availability flag confirms support. Home Assistant remembers confirmed readings 
 restarts. On upgrade, a registry entry created by an older release keeps its entity ID
 and customizations. Automatic card matching uses it again once the gateway confirms
 the reading. An explicitly selected source stays assigned during a data outage.
+
+**Domestic hot water effective target temperature** follows the current program period in
+Time Based mode. A confirmed manual boost uses comfort during that mode. Always active uses
+the permanent target. Disabled hot water, an unknown mode, a missing active setpoint or an
+unusable schedule when one is needed makes the reading unavailable. The integration uses
+Home Assistant’s time zone. The pump and Home Assistant should use the same local time.
+The water-heater control still edits scheduled comfort in Time Based mode. The separate
+economy control edits the reduced target. Neither control changes meaning at a boundary.
 
 **Domestic hot water scheduled period** is a Galevo reading with the states **Comfort** and
 **Reduced**. In Time Based mode the sensor mirrors the controller's weekly hot-water
@@ -296,22 +305,6 @@ by Remocon. Siemens documents that instantaneous COP may come from the metering 
 configured manufacturer performance curve. The flag checks the sample for these two anomalies
 and does not identify a fault in the heat pump or establish which COP source the controller used.
 
-## Read meter settings for diagnostics
-
-On a confirmed BSB heat pump, open the ELCO device and press **Read meter settings for
-diagnostics** once. Download the integration diagnostics after the check finishes.
-The `metering_check` section shows whether the check is queued, running, completed or
-interrupted. If it is still running, download again later. A completed check can include
-unavailable lines. The report stays in memory until a new check, reload or restart.
-
-The check queues behind any initial discovery and reads up to six settings individually.
-Allow 15 minutes between checks. Commands and unloading can interrupt a check. No
-controller values are changed. See the [request list](protocol.md#meter-configuration-check)
-for the candidate mappings. Values are numeric codes or configured flow rates.
-An inactive input code of zero is different from a missing response. Configured flow
-does not establish the current water flow. Verify settings against the controller before
-using them for any calculation.
-
 ## BSB generator counters and metering
 
 These read-only diagnostics are disabled by default. A BSB heat pump registers each entity when
@@ -319,15 +312,14 @@ Remocon first returns a usable value. The controller model, firmware, and instal
 determine which values are available. The integration checks the small groups in background
 discovery, approximately once an hour. One unsupported group does not invalidate the others.
 
-In the diagnostic beta, an HTTP 500 on the combined cumulative energy read triggers up to
+An HTTP 500 on the combined cumulative energy read triggers up to
 three individual requests. A server retry delay takes precedence. The integration checks
 usable lines hourly and pauses individual lines returning HTTP 500, an out-of-service flag or no matching point until
 it retries the combined request after 24 hours. An error on one line never supplies a zero
 or a previous reading. See `data.discovery.probe_status` in the entry diagnostics for
 `bsb_points:cumulative_energy` and individual results ending in `:3110`, `:3113` or `:3116`.
-The beta reports `unavailable:out_of_service` for a disabled point and
+The integration reports `unavailable:out_of_service` for a disabled point and
 `unavailable:no_usable_points` when no returned cumulative reading passes validation.
-The separate `live_metering_quality` section describes the five live generator readings.
 Missing data alone cannot establish that the controller lacks a feature.
 
 Two consecutive matching failures on optional owner, boiler, cloud maintenance, monitoring
