@@ -657,6 +657,50 @@ async def test_dhw_scheduled_period_requires_dhw_items(hass, galevo_fixture):
     assert entity_id is None
 
 
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+async def test_water_heater_target_follows_time_program(hass, galevo_fixture, freezer):
+    api, entry, items = galevo_fixture
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
+    items.update(_scheduled_dhw_items())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    heater = er.async_get(hass).async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+    assert heater is not None
+    coordinator = entry.runtime_data
+
+    async def refresh():
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    # Monday 12:00 Berlin is inside the weekday comfort window.
+    assert hass.states.get(heater).attributes["temperature"] == 53
+
+    # Monday 19:30 Berlin is past the weekday comfort window end at 19:00:
+    # the controller heats toward the economy setpoint now.
+    freezer.move_to("2026-12-07T18:30:00Z")
+    await refresh()
+    assert hass.states.get(heater).attributes["temperature"] == 40
+
+    # A manual boost heats toward comfort even inside an economy window.
+    items["IsDhwBoost:0"] = {"value": True}
+    await refresh()
+    assert hass.states.get(heater).attributes["temperature"] == 53
+    items["IsDhwBoost:0"] = {"value": False}
+    await refresh()
+    assert hass.states.get(heater).attributes["temperature"] == 40
+
+    # Always active mode has no schedule: its own setpoint applies.
+    items["DhwMode:0"]["value"] = 2
+    items["DhwTemp:0"] = {"value": 48, "min": 35, "max": 60, "readOnly": False}
+    await refresh()
+    assert hass.states.get(heater).attributes["temperature"] == 48
+
+
 @pytest.mark.parametrize("missing", ["target", "options"])
 async def test_native_controls_recover_from_partial_discovery(hass, galevo_fixture, missing):
     api, entry, items = galevo_fixture

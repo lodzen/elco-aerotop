@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_native_water_heater
 from .const import DOMAIN, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
@@ -25,6 +26,7 @@ from .control_mapping import (
 )
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
+from .galevo import effective_dhw_target_temperature
 
 
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
@@ -93,8 +95,14 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
 
     @property
     def native_target_temperature(self) -> float | None:
-        """Return the normal DHW comfort target."""
-        return self.coordinator.data.plant.dhw_target_temperature.value
+        """Return the target the controller currently heats the tank toward.
+
+        In Time Based mode the schedule decides between the comfort and the
+        reduced setpoint — and a manual boost always heats toward comfort —
+        while the plain reported target stays at the comfort value through
+        economy windows. Modes without a schedule keep the static target.
+        """
+        return effective_dhw_target_temperature(self.coordinator.data, dt_util.now())
 
     if not hasattr(WaterHeaterEntity, "native_temperature_unit"):
         # Core before 2026.11 reads the original property names.

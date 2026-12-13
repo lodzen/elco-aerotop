@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .models import ElcoData, galevo_item_available, parse_number
+from .models import ElcoData, galevo_item_available, galevo_item_switch_value, parse_number
 
 # Raw Galevo eDhwMode value of the DhwMode data item: only Time Based mode
 # follows the weekly program (0=Disabled heats nothing, 2=Always active has
@@ -216,6 +216,28 @@ def dhw_scheduled_period(data: ElcoData, moment: datetime) -> str | None:
     if level == 0:
         return DHW_SETPOINT_REDUCED
     return None
+
+
+def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float | None:
+    """Return the setpoint the controller currently heats the tank toward.
+
+    In Time Based mode the reported target does not follow the weekly program:
+    it stays at the comfort value through economy windows while the tank is
+    left to cool. The effective target is the comfort setpoint inside the
+    program's comfort windows — and whenever a manual boost runs, since boost
+    heats toward comfort regardless of the timetable — and the reduced
+    setpoint otherwise. Modes without a schedule and unusable programs keep
+    the static target behavior. The moment is the plant-local evaluation time.
+    """
+    plant = data.plant
+    if galevo_item_switch_value(data.discovery.system_item("IsDhwBoost")) is True:
+        return plant.dhw_comfort_temperature.value
+    period = dhw_scheduled_period(data, moment)
+    if period == DHW_SETPOINT_COMFORT:
+        return plant.dhw_comfort_temperature.value
+    if period == DHW_SETPOINT_REDUCED:
+        return plant.dhw_reduced_temperature.value
+    return plant.dhw_target_temperature.value
 
 
 EM20_MODE_STATES = {
