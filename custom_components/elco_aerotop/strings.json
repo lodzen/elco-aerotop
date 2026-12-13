@@ -64,7 +64,11 @@
       "init": {
         "title": "ELCO Aerotop options",
         "data": {
-          "scan_interval": "Polling interval in seconds"
+          "scan_interval": "Polling interval in seconds",
+          "dhw_hysteresis_charging": "Use tank-hysteresis charging detection (experimental)"
+        },
+        "data_description": {
+          "dhw_hysteresis_charging": "Detect hot-water charging from the tank temperature instead of the flow estimate. Requires a Galevo EM20 system."
         }
       }
     }

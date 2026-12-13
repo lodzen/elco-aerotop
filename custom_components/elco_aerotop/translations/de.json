@@ -64,7 +64,11 @@
       "init": {
         "title": "Optionen für ELCO Aerotop",
         "data": {
-          "scan_interval": "Abfrageintervall in Sekunden"
+          "scan_interval": "Abfrageintervall in Sekunden",
+          "dhw_hysteresis_charging": "Ladeerkennung über Tank-Temperaturhysterese (experimentell)"
+        },
+        "data_description": {
+          "dhw_hysteresis_charging": "Erkennt die Warmwasserladung anhand der Tanktemperatur statt über die Vorlaufschätzung. Erfordert ein Galevo-EM20-System."
         }
       }
     }

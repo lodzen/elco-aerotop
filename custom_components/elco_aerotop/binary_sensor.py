@@ -3,19 +3,31 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
-from .const import BSB_LIVE_POINTS, SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
+from .const import (
+    BSB_LIVE_POINTS,
+    CONF_DHW_HYSTERESIS_CHARGING,
+    SYSTEM_TYPE_BSB,
+    SYSTEM_TYPE_GALEVO,
+)
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .galevo import dhw_charging_inputs_available
+from .galevo import (
+    dhw_charging_inputs_available,
+    dhw_flow_estimate_inputs_available,
+    effective_dhw_target_temperature,
+    estimated_dhw_charging,
+)
 from .models import ElcoData, bsb_live_number, galevo_item_available
 
 
@@ -95,43 +107,140 @@ class ElcoDhwOutputSensor(ElcoBinarySensor):
         return super().available and self.is_on is not None
 
 
-class ElcoDhwChargingEstimateSensor(RestoreEntity, ElcoDhwOutputSensor):
-    """Estimate hot-water charging from the tank-temperature hysteresis.
+# Restored charging states are only comparable across a restart while the
+# effective target roughly matches: a target that moved by more than this
+# tolerance since the state was published — a schedule or comfort edit, a
+# mode change — invalidates the hysteresis position the state was taken from.
+_RESTORE_TARGET_TOLERANCE = 2.0
 
-    The controller enters charging when the tank drops about 7 K below the
-    effective target and stays until the target is reached again. The
-    coordinator-owned tracker mirrors that hysteresis on every core snapshot,
-    so this sensor is a plain window onto its state; no batch ordering or
-    pairing rules apply, because both inputs — the tank probe and the
-    schedule-aware target — ride the same core refresh. The first evaluation
-    inside the hysteresis band cannot tell a rising charge from a cooling
-    tank, so the restored state seeds the tracker across restarts; outside
-    the band the machine resolves itself within one refresh.
+
+@dataclass
+class ChargingRestoreData(ExtraStoredData):
+    """The effective target a published charging state was evaluated against."""
+
+    target: float | None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"target": self.target}
+
+
+class ElcoDhwChargingEstimateSensor(RestoreEntity, ElcoDhwOutputSensor):
+    """Report hot-water charging, by flow estimate or by tank hysteresis.
+
+    The default source is the flow excess over the heating-circuit setpoint,
+    the integration's long-standing estimate. The flow reading arrives in a
+    background menu batch while the setpoint rides the core snapshot, so the
+    estimate recomputes only when the coordinator's batch sequence advances
+    and holds the last sound pairing in between — recomputing on a core-only
+    update would pair a fresh setpoint with a stale carried-over flow, a
+    combination the plant never had. The tank-temperature hysteresis — the
+    variable the controller itself switches on — takes over when the user
+    opts in through the integration options, and only on Galevo systems,
+    where the schedule-aware effective target exists at all: the controller
+    enters charging when the tank drops about 7 K below that target and stays
+    until the target is reached again. The coordinator-owned tracker mirrors
+    the hysteresis on every core snapshot regardless of the active source, so
+    switching the option never strands the machine mid-episode.
+
+    Restoring is a hysteresis concern alone — the flow estimate is stateless
+    — and even there a retained state is memory, not a current measurement:
+    it seeds the tracker only once the live effective target is known to
+    still match the target the state was recorded against.
     """
 
     def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
         super().__init__(
             coordinator,
             "dhw_charging",
-            lambda _: coordinator.dhw_charging_tracker.charging,
+            lambda _: None,
             enabled_default=False,
         )
+        self._pairing: bool | None = None
+        self._pairing_sequence = coordinator.em20_status_sequence
+        self._pending_restore: tuple[bool, float | None] | None = None
+
+    @property
+    def _hysteresis_active(self) -> bool:
+        entry = self.coordinator.config_entry
+        data = self.coordinator.data
+        return (
+            entry is not None
+            and entry.options.get(CONF_DHW_HYSTERESIS_CHARGING, False)
+            and data is not None
+            and data.discovery.system_type == SYSTEM_TYPE_GALEVO
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        if self._hysteresis_active:
+            return self.coordinator.dhw_charging_tracker.charging
+        return self._pairing
 
     @property
     def available(self) -> bool:
         data = self.coordinator.data
-        return (
-            super().available
-            and data is not None
-            and dhw_charging_inputs_available(data, dt_util.now())
+        if not (super().available and data is not None):
+            return False
+        if self._hysteresis_active:
+            return dhw_charging_inputs_available(data, dt_util.now())
+        return dhw_flow_estimate_inputs_available(data)
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Carry the effective target the state was evaluated against."""
+        data = self.coordinator.data
+        target = (
+            effective_dhw_target_temperature(data, dt_util.now())
+            if data is not None and self._hysteresis_active
+            else None
         )
+        return ChargingRestoreData(target)
 
     async def async_added_to_hass(self) -> None:
-        """Seed the shared tracker from the restored state when unresolved."""
+        """Hold the restored state until the live target can validate it."""
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
-        if last is not None and last.state in ("on", "off"):
-            self.coordinator.dhw_charging_tracker.seed(last.state == "on")
+        if last is None or last.state not in ("on", "off"):
+            return
+        target: float | None = None
+        extra = await self.async_get_last_extra_data()
+        if extra is not None:
+            raw = extra.as_dict().get("target")
+            target = float(raw) if isinstance(raw, int | float) else None
+        self._pending_restore = (last.state == "on", target)
+        self._try_seed()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        sequence = self.coordinator.em20_status_sequence
+        if sequence != self._pairing_sequence:
+            self._pairing_sequence = sequence
+            data = self.coordinator.data
+            self._pairing = estimated_dhw_charging(data) if data is not None else None
+        self._try_seed()
+        super()._handle_coordinator_update()
+
+    def _try_seed(self) -> None:
+        """Seed the tracker once the live target confirms the restored one.
+
+        The seed waits for the first snapshot with a decidable target: only
+        then can the comparison tell a restart that changed nothing from one
+        that invalidated the hysteresis position. A restored state without a
+        recorded target — written before this mechanism existed — seeds
+        unconditionally, matching the long-standing behavior.
+        """
+        if self._pending_restore is None:
+            return
+        data = self.coordinator.data
+        if data is None or not self._hysteresis_active:
+            return
+        current = effective_dhw_target_temperature(data, dt_util.now())
+        if current is None:
+            return
+        charging, restored_target = self._pending_restore
+        if restored_target is None or abs(current - restored_target) <= _RESTORE_TARGET_TOLERANCE:
+            self.coordinator.dhw_charging_tracker.seed(charging)
+        self._pending_restore = None
 
 
 class ElcoControllerErrorBinarySensor(ElcoBinarySensor):
@@ -212,8 +321,10 @@ def _create_entities(
     if data.discovery.system_type == SYSTEM_TYPE_GALEVO and features.get("hasEm20") is True:
         # The estimate is opt-in while its accuracy is evaluated upstream.
         charging = ElcoDhwChargingEstimateSensor(coordinator)
-        if dhw_charging_inputs_available(data, dt_util.now()) or charging.has_registry_entry(
-            "binary_sensor"
+        if (
+            dhw_flow_estimate_inputs_available(data)
+            or dhw_charging_inputs_available(data, dt_util.now())
+            or charging.has_registry_entry("binary_sensor")
         ):
             entities.append(charging)
 

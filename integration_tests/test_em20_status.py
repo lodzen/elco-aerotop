@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import _DHW_TIME_PROGRAM, _plant_mode, _scheduled_dhw_items
 from test_galevo_beta import galevo_fixture as galevo_fixture
@@ -13,7 +15,10 @@ from test_lifecycle import DOMAIN, GATEWAY_ID
 
 from custom_components.elco_aerotop import coordinator as coordinator_module
 from custom_components.elco_aerotop.api import ElcoConnectionError, ElcoResponseError
-from custom_components.elco_aerotop.const import MENU_ITEM_HP_STATUS_IDS
+from custom_components.elco_aerotop.const import (
+    CONF_DHW_HYSTERESIS_CHARGING,
+    MENU_ITEM_HP_STATUS_IDS,
+)
 
 
 @pytest.fixture
@@ -374,13 +379,210 @@ def _enable_dhw_charging(hass):
 
 async def test_dhw_charging_estimate_is_disabled_by_default(hass, em20_fixture):
     _, entry, core_items, _ = em20_fixture
-    core_items.update(_charging_items(45.0))
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     await _setup(hass, entry)
     entity_id = _binary_entity_id(hass, "dhw_charging")
     assert entity_id is not None
     reg_entry = er.async_get(hass).async_get(entity_id)
     assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert hass.states.get(entity_id) is None
+
+
+async def test_dhw_charging_estimate_follows_flow_excess(hass, em20_fixture):
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    # The fixture's flow of 31 °C is 5 K above the 26 °C heating setpoint.
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # 10 K of excess stays below the threshold: startup spikes reach this far.
+    status_items["348"] = {"value": 36.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # 11 K of excess is the threshold: hot-water charging territory.
+    status_items["348"] = {"value": 37.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    status_items["348"] = {"value": 52.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    status_items["348"] = {"value": 27.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
+async def test_dhw_charging_requires_usable_flow_and_setpoint(hass, em20_fixture):
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    status_items["348"] = {"value": 55.0, "error": False, "invalid": True}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    status_items["348"] = {"value": 55.0, "error": False}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0, "invalid": True}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+
+async def test_dhw_charging_never_pairs_new_setpoint_with_stale_flow(hass, em20_fixture):
+    """The estimate ignores core-only updates while the EM20 batch is pending.
+
+    The heating-circuit setpoint rides the core snapshot while menu item 348
+    arrives in a trailing background batch, and every core snapshot carries
+    the last batch's flow forward. Pairing the freshly published lower
+    setpoint with that carried-over flow would emit a false on-transition
+    that fires automations, so the estimate recomputes only once the batch
+    for the refresh completes.
+    """
+    api, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 35.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    # 35 °C over a 26 °C setpoint is a 9 K startup spike: below the threshold.
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # Hold the EM20 response open while the core poll publishes a lower
+    # setpoint: the stale 35 °C pairing would cross 11 K, but no transitional
+    # value may be emitted — the state holds while the batch is pending.
+    batch_started = asyncio.Event()
+    release_batch = asyncio.Event()
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def held_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            batch_started.set()
+            await release_batch.wait()
+            return await default_menu_items(ids)
+        return await default_menu_items(ids)
+
+    entity_id = _binary_entity_id(hass, "dhw_charging")
+    transitions: list[str] = []
+
+    @callback
+    def record(event):
+        if event.data.get("entity_id") == entity_id and (new := event.data.get("new_state")):
+            transitions.append(new.state)
+
+    hass.bus.async_listen("state_changed", record)
+
+    # The setpoint drops to 24 °C and the batch is held open across the core
+    # publish. Pairing the fresh setpoint with the carried-over 35 °C flow
+    # would cross the 11 K threshold — a combination the plant never had.
+    core_items["ChFlowSetpointTemp:0"] = {"value": 24.0}
+    status_items["348"] = {"value": 25.0, "error": False}
+    api.async_get_menu_items.side_effect = held_menu_items
+    try:
+        await coordinator.async_refresh()
+        await asyncio.wait_for(batch_started.wait(), 2)
+        await hass.async_block_till_done()
+        # While the batch is pending the estimate must not move at all.
+        assert _binary_state(hass, "dhw_charging").state == "off"
+
+        # Once the delayed batch completes, the fresh 25 °C pairing is what
+        # gets published — never the transitional false excess.
+        release_batch.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert _binary_state(hass, "dhw_charging").state == "off"
+        assert "on" not in transitions
+    finally:
+        release_batch.set()
+        api.async_get_menu_items.side_effect = default_menu_items
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_dhw_charging_recomputes_on_numerically_identical_reread(hass, em20_fixture):
+    """A batch repeating every value still republishes the pairing inputs.
+
+    If a numerically identical reread were skipped, a setpoint change could
+    never propagate while the flow holds steady: the excess widening past
+    the threshold must surface as soon as the batch completes even though
+    item 348 reads exactly what it read before.
+    """
+    _, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 30.0}
+    status_items["348"] = {"value": 35.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    # 35 °C over 30 °C is 5 K of excess: space heating, estimate off.
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    # The setpoint drops while the flow rereads numerically identical values.
+    core_items["ChFlowSetpointTemp:0"] = {"value": 23.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+
+async def test_dhw_charging_unavailable_while_batch_inputs_missing(hass, em20_fixture):
+    """A failed batch drops the flow input and with it the estimate's basis."""
+    api, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 52.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def failing_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            raise ElcoConnectionError("gateway unreachable")
+        return await default_menu_items(ids)
+
+    api.async_get_menu_items.side_effect = failing_menu_items
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    # The next successful batch republishes a fresh pairing.
+    api.async_get_menu_items.side_effect = default_menu_items
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+
+async def test_dhw_charging_holds_last_pairing_across_cancelled_batch(hass, em20_fixture):
+    """A cancelled batch publishes nothing, so the last sound pairing stays."""
+    api, entry, core_items, status_items = em20_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    status_items["348"] = {"value": 31.0, "error": False}
+    _enable_dhw_charging(hass)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    batch_started = asyncio.Event()
+    default_menu_items = api.async_get_menu_items.side_effect
+
+    async def hanging_menu_items(ids=()):
+        if ids == MENU_ITEM_HP_STATUS_IDS:
+            batch_started.set()
+            await asyncio.Event().wait()
+        return await default_menu_items(ids)
+
+    api.async_get_menu_items.side_effect = hanging_menu_items
+    try:
+        await coordinator.async_refresh()
+        await asyncio.wait_for(batch_started.wait(), 2)
+        assert coordinator._hp_status_task is not None
+        coordinator._hp_status_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await coordinator._hp_status_task
+        await hass.async_block_till_done()
+        # No publish happened: neither a false transition nor an availability
+        # flap — the entity simply keeps its last sound pairing.
+        assert _binary_state(hass, "dhw_charging").state == "off"
+    finally:
+        api.async_get_menu_items.side_effect = default_menu_items
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def _charging_items(tank):
@@ -392,10 +594,33 @@ def _charging_items(tank):
     }
 
 
-async def test_dhw_charging_follows_tank_hysteresis(hass, em20_fixture):
-    _, entry, core_items, _ = em20_fixture
-    core_items.update(_charging_items(45.0))
+def _enable_hysteresis(hass, entry):
+    # The tank hysteresis is opt-in: enable the entity like a user would and
+    # switch the detection source through the integration options.
     _enable_dhw_charging(hass)
+    hass.config_entries.async_update_entry(entry, options={CONF_DHW_HYSTERESIS_CHARGING: True})
+
+
+async def _arm_hysteresis(hass, api, entry, freezer):
+    """Opt in and pin the evaluation to a known comfort-window moment.
+
+    The hysteresis resolves its target from the weekly program, so the tests
+    freeze time at Monday 12:00 Berlin — inside the weekday comfort window,
+    making the 53 °C comfort setpoint the effective target — rather than
+    depending on the wall clock.
+    """
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
+    freezer.move_to("2026-12-07T11:00:00Z")
+    _enable_hysteresis(hass, entry)
+
+
+async def test_dhw_charging_follows_tank_hysteresis(hass, em20_fixture, freezer):
+    api, entry, core_items, _ = em20_fixture
+    core_items.update(_charging_items(45.0))
+    await _arm_hysteresis(hass, api, entry, freezer)
     coordinator = await _setup(hass, entry)
     # 45 °C is 8 K below the 53 °C target: past the 7 K trigger, charging.
     assert _binary_state(hass, "dhw_charging").state == "on"
@@ -438,10 +663,10 @@ async def test_dhw_charging_follows_tank_hysteresis(hass, em20_fixture):
     assert _binary_state(hass, "dhw_charging").state == "on"
 
 
-async def test_dhw_charging_requires_usable_tank_and_target(hass, em20_fixture):
-    _, entry, core_items, _ = em20_fixture
+async def test_dhw_charging_requires_usable_tank_and_target(hass, em20_fixture, freezer):
+    api, entry, core_items, _ = em20_fixture
     core_items.update(_charging_items(45.0))
-    _enable_dhw_charging(hass)
+    await _arm_hysteresis(hass, api, entry, freezer)
     coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "on"
 
@@ -476,7 +701,7 @@ async def test_dhw_charging_trigger_arms_with_comfort_window(hass, em20_fixture,
     )
     core_items.update(_scheduled_dhw_items())
     core_items["DhwStorageTemperature:0"] = {"value": 44.0}
-    _enable_dhw_charging(hass)
+    _enable_hysteresis(hass, entry)
     coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "off"
 
@@ -487,11 +712,11 @@ async def test_dhw_charging_trigger_arms_with_comfort_window(hass, em20_fixture,
     assert _binary_state(hass, "dhw_charging").state == "on"
 
 
-async def test_dhw_charging_seeded_state_fills_unresolved_band(hass, em20_fixture):
+async def test_dhw_charging_seeded_state_fills_unresolved_band(hass, em20_fixture, freezer):
     """A mid-band first reading is indeterminate until a boundary or a seed."""
-    _, entry, core_items, _ = em20_fixture
+    api, entry, core_items, _ = em20_fixture
     core_items.update(_charging_items(50.0))
-    _enable_dhw_charging(hass)
+    await _arm_hysteresis(hass, api, entry, freezer)
     coordinator = await _setup(hass, entry)
     # 50 °C sits inside the 46–53 °C hysteresis band: nothing resolved yet.
     assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
@@ -507,6 +732,118 @@ async def test_dhw_charging_seeded_state_fills_unresolved_band(hass, em20_fixtur
     assert _binary_state(hass, "dhw_charging").state == "off"
 
 
+async def test_dhw_charging_missed_peak_releases_on_sustained_decline(hass, em20_fixture, freezer):
+    """A charge ending between polls must not stick on for hours.
+
+    The tank peaks at 53.2 °C in reality, but the polls only catch 52 on the
+    way up and 51 on the way down: no sample ever reaches the 53 °C target,
+    so the bare hysteresis would hold the charging state forever. The history
+    evaluation recognizes the finished charge instead — a peak within 2 K of
+    the target followed by a sustained decline — and releases.
+    """
+    api, entry, core_items, _ = em20_fixture
+    core_items.update(_charging_items(45.0))
+    await _arm_hysteresis(hass, api, entry, freezer)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    for tank in (48.0, 52.0):
+        core_items["DhwStorageTemperature:0"] = {"value": tank}
+        await _refresh(hass, coordinator)
+        assert _binary_state(hass, "dhw_charging").state == "on"
+
+    # The peak itself is missed; the first declining sample alone cannot yet
+    # tell a finished charge from a draw that the burner is about to reverse.
+    core_items["DhwStorageTemperature:0"] = {"value": 51.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    # The sustained decline away from the near-target peak can: the charge is
+    # over even though no sample ever showed the target reached.
+    core_items["DhwStorageTemperature:0"] = {"value": 50.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
+async def test_dhw_charging_decline_far_from_target_cannot_complete(hass, em20_fixture, freezer):
+    """A peak well short of the target is never a finished charge.
+
+    Whatever interrupts a rise that early — a plant fault, a mode change —
+    leaves the hysteresis position genuinely undecidable, so the machine
+    holds rather than guessing; only a re-trigger or the target itself
+    resolves it. This is the deliberate conservative bound of the inference.
+    """
+    api, entry, core_items, _ = em20_fixture
+    core_items.update(_charging_items(45.0))
+    await _arm_hysteresis(hass, api, entry, freezer)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    # Peak 49 °C against a 53 °C target: outside the 2 K completion tolerance.
+    for tank in (47.0, 49.0, 48.5, 48.0, 47.5):
+        core_items["DhwStorageTemperature:0"] = {"value": tank}
+        await _refresh(hass, coordinator)
+        assert _binary_state(hass, "dhw_charging").state == "on"
+
+
+async def test_dhw_charging_recovering_tank_breaks_the_decline(hass, em20_fixture, freezer):
+    """A dip that reverses is a draw, not a finished charge."""
+    api, entry, core_items, _ = em20_fixture
+    core_items.update(_charging_items(45.0))
+    await _arm_hysteresis(hass, api, entry, freezer)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    for tank in (50.0, 52.0, 51.0):
+        core_items["DhwStorageTemperature:0"] = {"value": tank}
+        await _refresh(hass, coordinator)
+        assert _binary_state(hass, "dhw_charging").state == "on"
+
+    # The tank recovers before the decline sustains: still charging.
+    core_items["DhwStorageTemperature:0"] = {"value": 52.5}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    core_items["DhwStorageTemperature:0"] = {"value": 53.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
+async def test_dhw_charging_prolonged_input_loss_resets_instead_of_resurfacing(
+    hass, em20_fixture, freezer
+):
+    """A retained state is memory, not a current measurement.
+
+    With the mode item missing the target is undecidable — the exact gap
+    Thomas' review demanded must not arm the hysteresis. Beyond the grace of
+    a few polls the tracker forgets its state entirely, so when the inputs
+    return the sensor reports unavailable rather than resurrecting a
+    hours-old "on" as if it were a fresh measurement.
+    """
+    api, entry, core_items, _ = em20_fixture
+    core_items.update(_charging_items(45.0))
+    await _arm_hysteresis(hass, api, entry, freezer)
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+    core_items["DhwMode:0"] = {"value": None, "invalid": True}
+    for _ in range(5):
+        await _refresh(hass, coordinator)
+        assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    # Inputs recover mid-band: unresolved, honestly unavailable — not the
+    # stale charging state the machine held before the outage.
+    core_items["DhwMode:0"] = {"value": 1, "options": [0, 1, 2]}
+    core_items["DhwStorageTemperature:0"] = {"value": 50.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+
+    # The machine resolves itself at the next boundary crossing.
+    core_items["DhwStorageTemperature:0"] = {"value": 46.0}
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+
+
 async def test_dhw_charging_needs_em20_and_inputs(hass, galevo_fixture, em20_fixture):
     api, entry, core_items = galevo_fixture
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -515,6 +852,7 @@ async def test_dhw_charging_needs_em20_and_inputs(hass, galevo_fixture, em20_fix
     await hass.config_entries.async_unload(entry.entry_id)
 
     _, entry, core_items, _ = em20_fixture
-    # EM20 is present, but neither the tank probe nor the setpoints are.
+    # EM20 is present, but neither the flow estimate nor the hysteresis has
+    # usable inputs: no setpoint, no tank probe reading.
     await _setup(hass, entry)
     assert _binary_entity_id(hass, "dhw_charging") is None

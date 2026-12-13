@@ -146,9 +146,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._hp_status_items: dict[str, dict[str, Any]] = {}
         # A fresh EM20 batch can confirm a new pairing even if the flow repeats.
         self.em20_status_sequence = 0
-        # Galevo charging hysteresis on the tank temperature; shared by the
-        # charging sensor and the zone-activity evaluation, so it tracks
-        # regardless of which entities are enabled.
+        # Galevo charging hysteresis on the tank temperature; the coordinator
+        # owns it so it tracks every snapshot regardless of whether the
+        # charging sensor entity is enabled or which source it publishes.
         self.dhw_charging_tracker = DhwChargingTracker()
         self._pending_zone_lines: set[str] = set()
         self._bsb_live_supported = False

@@ -392,6 +392,27 @@ batch completes and never pairs a fresh setpoint with a stale flow; between batc
 holds the last sound pairing, and the first value after enabling appears with the next
 completed batch.
 
+**Tank-hysteresis detection (opt-in).** In the integration options you can switch the
+detection to the tank-temperature hysteresis — the variable the controller itself switches
+on. Validation on a live Galevo EM20 system found every recharge starting within minutes of
+the tank crossing 7 K below the schedule-aware effective target and ending at the target,
+so the detection turns on at or below target − 7 K, off at or above the target and holds
+anywhere in between, including draws mid-charge that briefly cool the tank. Unlike the flow
+estimate it does not flutter when the compressor modulates down on a long reheat, and it
+does not lag the start while the flow excess builds. Because the target follows the weekly
+program, an idle tank inside an economy window does not register as charging. A charge
+whose peak falls between two polls is still recognized as finished: when the recent
+readings show a peak close to the target followed by a sustained decline, the state
+releases instead of sticking on. If the inputs drop out beyond a few polls — a probe error,
+an undecidable program — the sensor reports unavailable rather than holding a stale state,
+and after a restart a restored state only seeds the detection while the effective target
+still matches. The hysteresis requires the schedule-aware target and therefore applies to
+Galevo systems only; the option has no effect elsewhere, and the flow estimate remains the
+default while both are compared in the field. Whichever source is active, accuracy at coarse
+polling is bounded by the sampling itself: at the default hourly interval a short reheat
+can start and finish between readings, so a shorter polling interval is advisable when you
+rely on this signal.
+
 When enabled, this sensor can also supply the Flow card’s hot-water status and expected tank route. The card prefers the controller’s Q3 output when available in the entity registry and labels the temperature-derived status as estimated. See the [Flow card guide](flow-card.md).
 
 To check the estimate on your installation, record the polling interval and choose a

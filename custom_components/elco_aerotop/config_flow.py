@@ -27,6 +27,7 @@ from .api import (
 )
 from .const import (
     CONF_BASE_URL,
+    CONF_DHW_HYSTERESIS_CHARGING,
     CONF_GATEWAY_ID,
     CONF_SCAN_INTERVAL,
     CONFIG_ENTRY_MINOR_VERSION,
@@ -338,13 +339,15 @@ class ElcoAerotopOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        hysteresis = self.config_entry.options.get(CONF_DHW_HYSTERESIS_CHARGING, False)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(  # ty: ignore[invalid-argument-type] HA still accepts voluptuous schemas at runtime
                 {
                     vol.Optional(CONF_SCAN_INTERVAL, default=current): vol.All(
                         vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
-                    )
+                    ),
+                    vol.Optional(CONF_DHW_HYSTERESIS_CHARGING, default=hysteresis): bool,
                 }
             ),
         )

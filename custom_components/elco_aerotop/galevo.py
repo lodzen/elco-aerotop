@@ -362,6 +362,37 @@ def dhw_tank_temperature(data: ElcoData) -> float | None:
     return plant.dhw_current_temperature
 
 
+# Hot-water charging drives the heat-pump flow far above the weather-compensated
+# heating-circuit setpoint. Multi-day live-plant validation found space heating
+# within +5 K, transient compressor-startup spikes up to +10 K and genuine
+# charging episodes at +18 K or more, so the threshold sits between the spikes
+# and the charges rather than just above the space-heating band.
+DHW_CHARGING_FLOW_EXCESS = 11.0
+
+
+def estimated_dhw_charging(data: ElcoData) -> bool | None:
+    """Estimate hot-water charging from the flow excess over the heating setpoint."""
+    flow = em20_item_number(data, "348")
+    setpoint = system_item_number(data, "ChFlowSetpointTemp")
+    if flow is None or setpoint is None:
+        return None
+    return flow - setpoint >= DHW_CHARGING_FLOW_EXCESS
+
+
+def dhw_flow_estimate_inputs_available(data: ElcoData) -> bool:
+    """Return whether both flow-estimate inputs are currently usable.
+
+    The estimate pairs the EM20 flow reading with the heating-circuit
+    setpoint; when either input drops out — a failed menu batch empties the
+    flow readings, or the system items degrade — the estimate itself has no
+    sound basis regardless of what it last published.
+    """
+    return (
+        em20_item_number(data, "348") is not None
+        and system_item_number(data, "ChFlowSetpointTemp") is not None
+    )
+
+
 def dhw_charging_inputs_available(data: ElcoData, moment: datetime) -> bool:
     """Return whether both charging-hysteresis inputs are currently usable.
 
@@ -384,6 +415,40 @@ def dhw_charging_inputs_available(data: ElcoData, moment: datetime) -> bool:
 # tank reaching the target, including a full reheat from a near-empty tank.
 DHW_CHARGING_TRIGGER_DROP = 7.0
 
+# Completion inference for charges whose peak fell between two polls. A pure
+# hysteresis sticks on in that case — the tank never again presents a sample
+# at the target — so the tracker replays its recent samples instead: a peak
+# that came within this tolerance of the target, followed by a measurable,
+# sustained decline, is the signature of a finished charge settling back.
+# The tolerances are deliberately tight: the validated plant stopped within
+# one recorder step of the target in every observed charge, and the settling
+# rate after the valve switches back is fast compared to standby cooling.
+DHW_CHARGING_PEAK_TOLERANCE = 2.0
+DHW_CHARGING_SETTLE_DROP = 0.5
+DHW_CHARGING_DECLINE_SAMPLES = 3
+
+# Samples are evaluated against the current target, so history only needs to
+# reach back far enough to contain the most recent peak; a generous window
+# also covers coarse polling intervals without making stale evidence decisive.
+DHW_CHARGING_HISTORY_WINDOW = timedelta(hours=3)
+DHW_CHARGING_HISTORY_MAX_SAMPLES = 30
+
+# Consecutive unusable inputs tolerated before the machine forgets its state.
+# Below the bound a brief probe or schedule dropout freezes the machine — the
+# physical process continues whether or not the integration can watch it —
+# but beyond it the retained state is no longer a honest current reading, so
+# the machine resets to unresolved instead of resurfacing as a stale "on".
+DHW_CHARGING_MAX_MISSES = 3
+
+
+@dataclass
+class _TankSample:
+    """One valid tank observation with the target it was evaluated against."""
+
+    moment: datetime
+    tank: float
+    target: float
+
 
 class DhwChargingTracker:
     """Hysteresis state machine mirroring the plant's hot-water charging control.
@@ -396,15 +461,26 @@ class DhwChargingTracker:
     the hysteresis holds the charging state steady through the whole episode:
     entered at or below target − trigger drop, left at or above target, held
     anywhere in between — including draws mid-charge that briefly cool the
-    tank again. Unusable inputs freeze the machine rather than reset it: the
-    physical process continues whether or not the integration can watch it.
-    The initial state stays unknown inside the hysteresis band until the
-    first boundary crossing or a restored state seeds it, because a mid-band
-    reading alone cannot tell a rising charge from a cooling tank.
+    tank again. The initial state stays unknown inside the hysteresis band
+    until the first boundary crossing or a restored state seeds it, because a
+    mid-band reading alone cannot tell a rising charge from a cooling tank.
+
+    Two history-aware rules keep the machine honest where the bare hysteresis
+    cannot. First, a charge whose peak fell between two polls is still
+    recognized as finished: when the recent samples show a peak close to the
+    target followed by a sustained decline, the machine releases instead of
+    sticking on for hours — while a mid-charge draw cannot trigger the
+    inference, because a tank that is merely being drawn down neither peaks
+    near the target nor declines sustainedly while the burner is still
+    driving it back up. Second, inputs that stay unusable beyond a short
+    grace reset the machine to unresolved: a retained state is memory, not a
+    current measurement, and must never resurface as one after an outage.
     """
 
     def __init__(self) -> None:
         self._charging: bool | None = None
+        self._samples: list[_TankSample] = []
+        self._misses = 0
 
     @property
     def charging(self) -> bool | None:
@@ -416,6 +492,28 @@ class DhwChargingTracker:
         if self._charging is None:
             self._charging = charging
 
+    def _reset(self) -> None:
+        """Forget state and history after a prolonged loss of usable inputs."""
+        self._charging = None
+        self._samples.clear()
+
+    def _charge_completed(self, target: float) -> bool:
+        """Infer a finished charge from the peak-and-decline shape of history."""
+        if len(self._samples) < DHW_CHARGING_DECLINE_SAMPLES + 1:
+            return False
+        peak = max(sample.tank for sample in self._samples)
+        if peak < target - DHW_CHARGING_PEAK_TOLERANCE:
+            # The tank never came near the target — whatever ended the rise,
+            # it was not a completed charge.
+            return False
+        recent = self._samples[-DHW_CHARGING_DECLINE_SAMPLES:]
+        if recent[-1].tank > peak - DHW_CHARGING_SETTLE_DROP:
+            # No measurable settling yet; the rise may simply continue.
+            return False
+        return all(
+            later.tank <= earlier.tank for earlier, later in zip(recent, recent[1:], strict=False)
+        )
+
     def update(self, data: ElcoData, moment: datetime) -> bool | None:
         """Evaluate the current tank and target against the hysteresis."""
         if data.plant.dhw_enabled is False:
@@ -425,9 +523,25 @@ class DhwChargingTracker:
         tank = dhw_tank_temperature(data)
         target = effective_dhw_target_temperature(data, moment)
         if tank is None or target is None:
+            self._misses += 1
+            if self._misses > DHW_CHARGING_MAX_MISSES:
+                self._reset()
             return self._charging
+        self._misses = 0
+        # One poll can evaluate the machine more than once — the core snapshot
+        # and a trailing schedule republish carry the same readings — and a
+        # repeated identical sample adds no evidence either way. Folding the
+        # duplicates keeps the decline run counted in genuine readings, so
+        # three sustained samples mean three distinct observations.
+        last = self._samples[-1] if self._samples else None
+        if last is None or (last.tank, last.target) != (tank, target):
+            self._samples.append(_TankSample(moment, tank, target))
+        cutoff = moment - DHW_CHARGING_HISTORY_WINDOW
+        self._samples = [sample for sample in self._samples if sample.moment >= cutoff][
+            -DHW_CHARGING_HISTORY_MAX_SAMPLES:
+        ]
         if tank <= target - DHW_CHARGING_TRIGGER_DROP:
             self._charging = True
-        elif tank >= target:
+        elif tank >= target or self._charging is True and self._charge_completed(target):
             self._charging = False
         return self._charging

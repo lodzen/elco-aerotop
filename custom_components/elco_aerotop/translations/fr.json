@@ -64,7 +64,11 @@
       "init": {
         "title": "Options d’ELCO Aerotop",
         "data": {
-          "scan_interval": "Intervalle d’interrogation en secondes"
+          "scan_interval": "Intervalle d’interrogation en secondes",
+          "dhw_hysteresis_charging": "Détection de charge par hystérésis du ballon (expérimental)"
+        },
+        "data_description": {
+          "dhw_hysteresis_charging": "Détecte la charge du ballon d’eau chaude via la température du ballon plutôt que par l’estimation de départ. Nécessite un système Galevo EM20."
         }
       }
     }
