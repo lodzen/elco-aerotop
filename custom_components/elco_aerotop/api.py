@@ -521,20 +521,25 @@ class ElcoApiClient:
             ) from err
 
     async def async_get_features(self) -> dict[str, Any]:
-        """Fetch the complete capability map returned for this gateway."""
+        """Fetch and activate the capability map for this gateway."""
+        payload, features = await self.async_read_features()
+        self.last_features_response = payload
+        self.last_features = features
+        return features
+
+    async def async_read_features(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Read a candidate inventory without changing the active protocol."""
         payload = await self._request_json(
             "GET",
             FEATURES_PATH.format(gateway_id=self.gateway_id),
         )
-        self.last_features_response = payload
         data = payload.get("data", payload)
         if not isinstance(data, dict):
             raise ElcoResponseError("Features returned invalid data")
         features = data.get("features", data)
         if not isinstance(features, dict):
             raise ElcoResponseError("Features did not contain a capability map")
-        self.last_features = features
-        return features
+        return payload, features
 
     async def async_get_zone_numbers(
         self,

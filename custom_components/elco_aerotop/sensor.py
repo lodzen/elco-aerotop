@@ -18,17 +18,16 @@ from homeassistant.const import (
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
 from .const import (
+    BSB_DISCOVERY_GROUPS,
     BSB_ENERGY_HISTORY_ADDRESSES,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
-    DOMAIN,
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
 )
@@ -64,6 +63,12 @@ from .models import (
 )
 from .pressure import heating_circuit_pressure
 
+_BSB_PROBES = {
+    address: f"bsb_points:{group}"
+    for group, addresses in BSB_DISCOVERY_GROUPS.items()
+    for address in addresses
+}
+
 
 class ElcoSensor(ElcoAerotopEntity, SensorEntity):
     """A coordinator-backed ELCO sensor."""
@@ -74,6 +79,8 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
         key: str,
         value_fn: Callable[[ElcoData], date | datetime | float | int | str | None],
         *,
+        address: str | None = None,
+        probe: str | None = None,
         temperature: bool = False,
         temperature_delta: bool = False,
         pressure: bool = False,
@@ -97,6 +104,8 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
             translation_key=translation_key,
             translation_placeholders=translation_placeholders,
         )
+        self._address = address
+        self._probe = probe or (_BSB_PROBES.get(address) if address else None)
         self._value_fn = value_fn
         self._available_fn = available_fn
         self._attr_entity_category = entity_category
@@ -131,11 +140,27 @@ class ElcoSensor(ElcoAerotopEntity, SensorEntity):
 
     @property
     def native_value(self) -> date | datetime | float | int | str | None:
+        if self._address and not _bsb_available(self.coordinator.data, self._address):
+            return None
         return self._value_fn(self.coordinator.data)
+
+    def is_supported(self) -> bool:
+        """For optional sources the decoder itself supplies positive evidence."""
+        if self._address is None and self._probe is None:
+            return True
+        value = self.native_value
+        return self.confirmed(
+            "sensor",
+            value is not None and value != "",
+            address=self._address,
+            probe=self._probe,
+        )
 
     @property
     def available(self) -> bool:
         """Return dynamic source availability without removing the entity."""
+        if self._address and not _bsb_available(self.coordinator.data, self._address):
+            return False
         return super().available and (
             self._available_fn(self.coordinator.data) if self._available_fn else True
         )
@@ -158,16 +183,15 @@ class ElcoBsbCircuitTemperature(ElcoSensor):
 
     def is_supported(self) -> bool:
         data = self.coordinator.data
-        if self._temperature(data) is not None:
-            return True
         item = data.discovery.system_item(self.item_id) or {}
         flags = (item.get("available"), item.get("isAvailable"))
-        if any(flag is True for flag in flags) and all(flag is not False for flag in flags):
-            return True
-        registry = er.async_get(self.coordinator.hass)
-        entity_id = registry.async_get_entity_id("sensor", DOMAIN, self._attr_unique_id)
-        entry = registry.async_get(entity_id) if entity_id else None
-        return bool(entry and (entry.capabilities or {}).get("elco_circuit_item_confirmed"))
+        return self.confirmed(
+            "sensor",
+            self._temperature(data) is not None
+            or (galevo_item_available(item) and any(flag is True for flag in flags)),
+            circuit=True,
+            probe="system_items",
+        )
 
 
 class ElcoControllerStatusSensor(ElcoAerotopEntity, SensorEntity):
@@ -332,8 +356,21 @@ class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
         return super().available and self.native_value is not None
 
 
-def _bsb_value(data: ElcoData, address: str) -> Any:
-    return bsb_point_value(data.discovery.bsb_points.get(address))
+def _bsb_value(data: ElcoData, address: str) -> str | float | None:
+    value = bsb_point_value(data.discovery.bsb_points.get(address))
+    if isinstance(value, str):
+        return value.strip() or None
+    return parse_number(value)
+
+
+def _bsb_temperature(data: ElcoData, address: str) -> float | None:
+    point = data.discovery.bsb_points.get(address)
+    if not isinstance(point, dict) or point.get("unit") not in (None, "", "°C", "C"):
+        return None
+    value = _bsb_value(data, address)
+    if isinstance(value, str):
+        value = value.removesuffix("°C")
+    return parse_number(value)
 
 
 def _has_system_item(data: ElcoData, item_id: str, zone: int = 0) -> bool:
@@ -420,6 +457,25 @@ def _energy_value(data: ElcoData, kind: int, period: int, window: str) -> float 
     if window == "last_12_complete_months":
         return _energy_sum(values[-12:], 12)
     return _energy_sum(values, 24 if period == 1 else 7)
+
+
+def _annual_value(data: ElcoData, address: str, *, factor: bool = False) -> float | None:
+    """Annual records accept zero but never negative totals or unrelated units."""
+    point = data.discovery.bsb_points.get(address)
+    if not isinstance(point, dict):
+        return None
+    if point.get("unit") not in (None, "", "-" if factor else "kWh"):
+        return None
+    if "valueAsNumber" not in point and "valueAsString" not in point:
+        point = {**point, "valueAsNumber": bsb_point_value(point)}
+    value = bsb_live_number(point, unit=None if factor else "kWh")
+    return value if value is not None and value >= 0 else None
+
+
+def _galevo_circuit_flow(data: ElcoData) -> float | None:
+    if data.discovery.features.get("hasEm20") is True:
+        return em20_flow_temperature(data)
+    return system_item_number(data, "ChFlowTemp")
 
 
 def _bsb_available(data: ElcoData, address: str) -> bool:
@@ -591,9 +647,9 @@ def _create_entities(
                 coordinator,
                 "controller_clock",
                 lambda state: _controller_clock(state, controller_timezone),
+                address="327691",
                 timestamp_sensor=True,
                 entity_category=EntityCategory.DIAGNOSTIC,
-                available_fn=lambda state: _bsb_available(state, "327691"),
             )
         )
 
@@ -691,30 +747,32 @@ def _create_entities(
     for item_id, key in system_sensor_specs:
         if bsb_family:
             circuit_sensor = ElcoBsbCircuitTemperature(coordinator, key, item_id)
-            if circuit_sensor.is_supported():
-                entities.append(circuit_sensor)
+            entities.append(circuit_sensor)
             continue
-        if em20 and item_id == "ChFlowTemp":
-            if em20_flow_temperature(data) is not None:
-                entities.append(
-                    ElcoSensor(
-                        coordinator,
-                        key,
-                        em20_flow_temperature,
-                        temperature=True,
-                        available_fn=lambda state: em20_flow_temperature(state) is not None,
-                    )
-                )
-            continue
-        if _has_system_item(data, item_id):
+        if item_id == "ChFlowTemp":
             entities.append(
                 ElcoSensor(
                     coordinator,
                     key,
-                    lambda state, source=item_id: system_item_number(state, source),
+                    _galevo_circuit_flow,
                     temperature=True,
+                    probe="system_items",
+                    available_fn=lambda state: (
+                        state.discovery.features.get("hasEm20") is not True
+                        or _galevo_circuit_flow(state) is not None
+                    ),
                 )
             )
+            continue
+        entities.append(
+            ElcoSensor(
+                coordinator,
+                key,
+                lambda state, source=item_id: system_item_number(state, source),
+                temperature=True,
+                probe="system_items",
+            )
+        )
 
     if _has_system_item(data, "Weather"):
         entities.append(
@@ -779,10 +837,7 @@ def _create_entities(
 
     # Bus-device inventory (Galevo remote/plants/{gw}/busDevices) arrives via
     # deferred discovery; availability follows the item list.
-    if data.discovery.probe_status.get("bus_devices") not in (
-        "unsupported:bsb_system",
-        "unsupported:system_family",
-    ):
+    if not bsb_family:
         entities.append(
             ElcoSensor(
                 coordinator,
@@ -796,6 +851,7 @@ def _create_entities(
                     or None
                 ),
                 entity_category=EntityCategory.DIAGNOSTIC,
+                probe="bus_devices",
                 available_fn=lambda state: bool(state.discovery.bus_devices),
             )
         )
@@ -814,8 +870,6 @@ def _create_entities(
                 ("last_month", 4),
                 ("last_12_complete_months", 4),
             ):
-                if not _energy_sequence(data, kind, period):
-                    continue
                 entities.append(
                     ElcoSensor(
                         coordinator,
@@ -825,6 +879,7 @@ def _create_entities(
                         ),
                         energy=True,
                         energy_total=False,
+                        probe="energy_sequences",
                         available_fn=lambda state, kind=kind, period=period, window=window: (
                             _energy_value(state, kind, period, window) is not None
                         ),
@@ -835,8 +890,6 @@ def _create_entities(
             ("119", "gateway_signal_level", False, True),
             ("130", "online_outdoor_temperature", True, False),
         ):
-            if menu_item_number(data, item_id) is None:
-                continue
             entities.append(
                 ElcoSensor(
                     coordinator,
@@ -844,6 +897,7 @@ def _create_entities(
                     lambda state, source=item_id: menu_item_number(state, source),
                     temperature=is_temperature,
                     measurement=not is_temperature,
+                    probe="menu_items",
                     entity_category=EntityCategory.DIAGNOSTIC,
                     available_fn=lambda state, source=item_id: (
                         menu_item_number(state, source) is not None
@@ -857,14 +911,13 @@ def _create_entities(
                 ("348", "heat_pump_flow_temperature"),
                 ("341", "heat_pump_outside_air_temperature"),
             ):
-                if em20_item_number(data, item_id) is None:
-                    continue
                 entities.append(
                     ElcoSensor(
                         coordinator,
                         key,
                         lambda state, source=item_id: em20_item_number(state, source),
                         temperature=True,
+                        probe="menu_items",
                         available_fn=lambda state, source=item_id: (
                             em20_item_number(state, source) is not None
                         ),
@@ -875,8 +928,6 @@ def _create_entities(
                 ("340", "heat_pump_mode", EM20_MODE_STATES),
                 ("337", "ch_backup_resistance", EM20_BACKUP_HEAT_STATES),
             ):
-                if em20_enum_state(data, item_id, states) is None:
-                    continue
                 entities.append(
                     ElcoSensor(
                         coordinator,
@@ -885,6 +936,7 @@ def _create_entities(
                             state, source, options
                         ),
                         enum_options=list(dict.fromkeys(states.values())),
+                        probe="menu_items",
                         available_fn=lambda state, source=item_id, options=states: (
                             em20_enum_state(state, source, options) is not None
                         ),
@@ -1142,20 +1194,18 @@ def _create_entities(
         ),
     )
     for address, key, temperature in bsb_specs if bsb_family else ():
-        if address not in data.discovery.bsb_points and not data.zones:
-            continue
         entities.append(
             ElcoSensor(
                 coordinator,
                 key,
                 lambda state, bsb_address=address, numeric=temperature: (
-                    parse_number(_bsb_value(state, bsb_address))
+                    _bsb_temperature(state, bsb_address)
                     if numeric
                     else _bsb_value(state, bsb_address)
                 ),
                 temperature=temperature,
                 entity_category=EntityCategory.DIAGNOSTIC,
-                available_fn=lambda state, bsb_address=address: _bsb_available(state, bsb_address),
+                address=address,
                 enabled_default=False,
             )
         )
@@ -1179,7 +1229,7 @@ def _create_entities(
                     state.discovery.bsb_points.get(maintenance_address), label, index
                 ),
                 entity_category=EntityCategory.DIAGNOSTIC,
-                available_fn=lambda state: _bsb_available(state, maintenance_address),
+                address=maintenance_address,
             )
         )
 
@@ -1188,10 +1238,10 @@ def _create_entities(
         "heating_circuit_pressure",
         heating_circuit_pressure,
         pressure=True,
+        probe="bsb_points:plant_pressure" if bsb_family else "system_items",
         available_fn=lambda state: heating_circuit_pressure(state) is not None,
     )
-    if heating_circuit_pressure(data) is not None or pressure.has_registry_entry("sensor"):
-        entities.append(pressure)
+    entities.append(pressure)
 
     for source, key, diagnostic in (
         (
@@ -1231,16 +1281,14 @@ def _create_entities(
         else ()
     ):
         address = BSB_ENTITY_ADDRESSES[source]
-        if address not in data.discovery.bsb_points and not features.get("hpSys", False):
-            continue
         entities.append(
             ElcoSensor(
                 coordinator,
                 key,
-                lambda state, bsb_address=address: parse_number(_bsb_value(state, bsb_address)),
+                lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
                 temperature=True,
                 entity_category=EntityCategory.DIAGNOSTIC if diagnostic else None,
-                available_fn=lambda state, bsb_address=address: _bsb_available(state, bsb_address),
+                address=address,
                 enabled_default=not diagnostic,
             )
         )
@@ -1261,12 +1309,10 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     key,
-                    lambda state, bsb_address=address: parse_number(_bsb_value(state, bsb_address)),
+                    lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
                     temperature=True,
                     entity_category=EntityCategory.DIAGNOSTIC,
-                    available_fn=lambda state, bsb_address=address: _bsb_available(
-                        state, bsb_address
-                    ),
+                    address=address,
                     enabled_default=False,
                 )
             )
@@ -1290,9 +1336,7 @@ def _create_entities(
                 ),
                 date_sensor=True,
                 entity_category=EntityCategory.DIAGNOSTIC,
-                available_fn=lambda state, bsb_address=date_address: _bsb_available(
-                    state, bsb_address
-                ),
+                address=date_address,
                 enabled_default=False,
                 translation_key="annual_energy_record_date",
                 translation_placeholders={"slot": str(slot)},
@@ -1303,14 +1347,12 @@ def _create_entities(
             ElcoSensor(
                 coordinator,
                 f"annual_performance_factor_{slot}",
-                lambda state, bsb_address=factor_address: parse_number(
-                    _bsb_value(state, bsb_address)
+                lambda state, bsb_address=factor_address: _annual_value(
+                    state, bsb_address, factor=True
                 ),
                 measurement=True,
                 entity_category=EntityCategory.DIAGNOSTIC,
-                available_fn=lambda state, bsb_address=factor_address: _bsb_available(
-                    state, bsb_address
-                ),
+                address=factor_address,
                 enabled_default=False,
                 translation_key="annual_performance_factor",
                 translation_placeholders={"slot": str(slot)},
@@ -1322,12 +1364,10 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     f"annual_{field}_{slot}",
-                    lambda state, bsb_address=address: parse_number(_bsb_value(state, bsb_address)),
+                    lambda state, bsb_address=address: _annual_value(state, bsb_address),
                     energy=True,
                     entity_category=EntityCategory.DIAGNOSTIC,
-                    available_fn=lambda state, bsb_address=address: _bsb_available(
-                        state, bsb_address
-                    ),
+                    address=address,
                     enabled_default=False,
                     translation_key=f"annual_{field}",
                     translation_placeholders={"slot": str(slot)},
@@ -1351,9 +1391,8 @@ def _create_entities(
                 ),
                 entity_category=EntityCategory.DIAGNOSTIC,
                 measurement=True,
-                available_fn=lambda state, attribute=field: (
-                    parse_number(_monitoring_section(state).get(attribute)) is not None
-                ),
+                probe="automated_monitoring",
+                available_fn=lambda state: isinstance(state.discovery.automated_monitoring, dict),
             )
         )
 
@@ -1369,7 +1408,14 @@ def _create_entities(
                 ),
                 entity_category=EntityCategory.DIAGNOSTIC,
                 measurement=True,
-                available_fn=lambda state: _predictive_maintenances(state) is not None,
+                probe="automated_monitoring",
+                available_fn=lambda state: isinstance(state.discovery.automated_monitoring, dict),
             )
         )
-    async_add_entities(entities)
+    async_add_entities(
+        [
+            entity
+            for entity in entities
+            if not isinstance(entity, ElcoSensor) or entity.is_supported()
+        ]
+    )

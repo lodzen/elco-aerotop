@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
@@ -12,6 +13,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .capabilities import missing_reason
 from .const import DOMAIN, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 
@@ -75,6 +77,45 @@ class ElcoAerotopEntity(CoordinatorEntity[ElcoDataUpdateCoordinator]):
         """Suggest a language-independent suffix for Home Assistant's entity ID."""
         return self._elco_object_id
 
+    _confirmed_family: str | None = None
+
+    @property
+    def capability_attributes(self) -> dict[str, Any] | None:
+        """Store only positive evidence, on the same registry row as the entity."""
+        attrs = super().capability_attributes
+        if self._confirmed_family is None:
+            return attrs
+        return {**(attrs or {}), "elco_confirmed_family": self._confirmed_family}
+
+    def confirmed(
+        self,
+        domain: str,
+        evidence: bool,
+        *,
+        address: str | None = None,
+        probe: str | None = None,
+        circuit: bool = False,
+    ) -> bool:
+        """Separate optional discovery from live availability and user preferences."""
+        data = self.coordinator.data
+        family = str(data.discovery.system_type or "legacy")
+        key = (domain, self._elco_key)
+        if not evidence:
+            registry = er.async_get(self.coordinator.hass)
+            entity_id = registry.async_get_entity_id(domain, DOMAIN, self._attr_unique_id)
+            row = registry.async_get(entity_id) if entity_id else None
+            attrs = (row.capabilities or {}) if row else {}
+            previous = attrs.get("elco_confirmed_family")
+            evidence = previous == family or (
+                previous is None and circuit and attrs.get("elco_circuit_item_confirmed") is True
+            )
+        if evidence:
+            self._confirmed_family = family
+            self.coordinator.unconfirmed.pop(key, None)
+        else:
+            self.coordinator.unconfirmed[key] = missing_reason(data, address=address, probe=probe)
+        return evidence
+
     def has_registry_entry(self, entity_domain: str) -> bool:
         """Return whether this entity already has a persistent Home Assistant ID."""
         registry = er.async_get(self.coordinator.hass)
@@ -95,6 +136,7 @@ class ElcoAerotopEntity(CoordinatorEntity[ElcoDataUpdateCoordinator]):
             translation_key = translation_key or f"zone_{key}"
             translation_placeholders = {"zone": str(zone_number)}
             key = f"zone_{zone_number}_{key}"
+        self._elco_key = key
         self._attr_translation_key = translation_key or key
         if translation_placeholders is not None:
             self._attr_translation_placeholders = translation_placeholders

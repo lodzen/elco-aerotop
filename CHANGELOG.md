@@ -2,6 +2,15 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b7
+
+- Discover optional readings individually on BSB and Galevo. A valid zero counts. Missing data, out-of-service points and restricted endpoints no longer populate whole groups of new sensors.
+- Remember confirmed readings across outages and restarts. Keep existing IDs and user settings. Download integration diagnostics to review unconfirmed older entries and known automation or script references.
+- Check for added zones and supported modules in the background at most once a day. Verify new BSB zones before adding them to regular polling. A controller family change requires a reload.
+- Keep the Flow card, polling interval, conditional holiday action and charging estimates unchanged.
+
+This is a prerelease for [#46](https://github.com/thomasgregg/elco-aerotop/issues/46). Existing health warnings can remain. No automatic cleanup is performed. See [discovery and upgrades](docs/entities.md#discovery-and-upgrades).
+
 ## 0.5.16b6
 
 - Stop a Galevo hot-water temperature edit if the gateway mode has changed or become unknown during the command. Refresh the displayed target and ask for a retry. Time Based edits still change scheduled comfort.

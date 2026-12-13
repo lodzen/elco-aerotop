@@ -190,6 +190,15 @@ Core heating data loads first. Optional requests run in the background. BSB prob
 maintenance and annual records, while Galevo probes include menu items, bus inventory, and
 consumption reports. A temporarily failed datapoint can recover on a successful read.
 
+The integration evaluates optional measurements individually. For example, a heat pump can
+report energy use without providing a yearly performance factor. A valid zero counts. If the
+factor becomes readable later, it appears automatically with its usual default settings.
+
+Once a day at most, the background job checks for new zones and supported hardware. The
+regular polling interval stays the same. Previously registered entities keep their IDs and
+user settings. See [discovery and upgrades](docs/entities.md#discovery-and-upgrades) for the
+read-only review of older entries in the integration diagnostics.
+
 All runtime data comes from structured JSON endpoints; rendered web pages are not scraped. The
 integration also avoids scanning arbitrary controller addresses because unsupported BSB requests
 can delay a gateway. New response fields are captured in redacted diagnostics and become entities

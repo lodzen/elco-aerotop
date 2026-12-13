@@ -329,9 +329,10 @@ def _create_entities(
 
     # BSB data-point controls belong to the BSB family.
     if coordinator.data.zones and coordinator.data.discovery.system_type != SYSTEM_TYPE_GALEVO:
-        entities.extend(
-            ElcoBsbNumber(coordinator, spec) for spec in BSB_NUMBER_CONTROL_SPECS.values()
-        )
+        for spec in BSB_NUMBER_CONTROL_SPECS.values():
+            number = ElcoBsbNumber(coordinator, spec)
+            if number.confirmed("number", number.native_value is not None, address=spec.address):
+                entities.append(number)
     # Galevo data-item numbers (flow temperatures/offsets); item-gated so
     # only what the plant advertises as writable gets an entity.
     if coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO:

@@ -33,7 +33,7 @@ from .bsb_controls import (
     bsb_point_number,
     holiday_level_value,
 )
-from .capabilities import supports_cooling, supports_scheduled_dhw_comfort_write
+from .capabilities import confirmed_zones, supports_cooling, supports_scheduled_dhw_comfort_write
 from .charging import TankCharging
 from .const import (
     BSB_DISCOVERY_GROUPS,
@@ -185,6 +185,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         # only; the API rejects region tags such as "de-DE").
         language = getattr(getattr(hass, "config", None), "language", None)
         self._culture = (language or "en").split("-")[0].split("_")[0] or "en"
+        self.unconfirmed: dict[tuple[str, str], str] = {}
+        self._inventory_due: float | None = None
+        self.inventory_status = "initial"
         self._features: dict[str, Any] | None = None
         self._zone_numbers: list[int] | None = None
         self._command_lock = asyncio.Lock()
@@ -563,6 +566,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             return
         self._optional_transient_failures = 0
         try:
+            await self._async_refresh_inventory()
+            if self.inventory_status == "controller_changed" or self.unloading:
+                return
             await self._async_refresh_deferred_discovery(refresh_core=refresh_core)
         except _OptionalDiscoveryAborted as err:
             source = err.error
@@ -573,6 +579,98 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._optional_retry_not_before = loop.time() + delay
                 self._record_gateway_backoff(delay)
             _LOGGER.debug("Deferred Remocon discovery stopped after: %s", _failure_reason(source))
+
+    async def _async_refresh_inventory(self) -> None:
+        """Discover additions in the existing background job, at most once per day."""
+        loop = asyncio.get_running_loop()
+        if (
+            self._features is None
+            or not self._zone_numbers
+            or self.data is None
+            or self.inventory_status == "controller_changed"
+            or self._inventory_due is None
+            or loop.time() < self._inventory_due
+            or self.unloading
+        ):
+            return
+        async with self._gateway_lock:
+            if (
+                self.unloading
+                or self._gateway_backoff()
+                or loop.time() < self._inventory_due
+                or self._command_lock.locked()
+            ):
+                return
+            self._inventory_due = loop.time() + _RECHECK_SECONDS
+            status: dict[str, str] = {}
+            self.inventory_status = "unavailable"
+            candidate = await self._async_optional_probe(
+                "inventory", self.api.async_read_features, status, circuit_breaker=True
+            )
+            if not isinstance(candidate, tuple) or len(candidate) != 2 or self.unloading:
+                return
+            payload, features = candidate
+            if not isinstance(features, dict):
+                return
+            family = controller_system_type(payload)
+            if family is None:
+                self.inventory_status = "missing_family"
+                return
+            if self._system_type() is None and family == SYSTEM_TYPE_BSB:
+                self.inventory_status = "missing_family"
+                return
+            if family != self._system_type():
+                self.inventory_status = "controller_changed"
+                return
+            # An omitted or hidden zone may reflect permissions or an incomplete
+            # response. Never drop existing zones or silently adopt the fallback.
+            zones = confirmed_zones(features)
+            if zones is None and "zones" not in features:
+                zones = set(self._zone_numbers)
+            if zones is None or not zones.issuperset(self._zone_numbers):
+                self.inventory_status = "incomplete_inventory"
+                return
+            added = sorted(zones.difference(self._zone_numbers))
+            # Bound fan-out from a corrupt response. Larger inventory changes
+            # can still be imported via an explicit entry reload.
+            if len(added) > 6:
+                self.inventory_status = "incomplete_inventory"
+                return
+            if added and family == SYSTEM_TYPE_BSB:
+                # A bad new BSB zone would fail the entire GetData poll. Verify
+                # additions in isolation before including them in the core read.
+                sample = await self._async_optional_probe(
+                    "new_zones",
+                    lambda: self.api.async_get_data(added, use_cache=False),
+                    status,
+                    circuit_breaker=True,
+                )
+                if not isinstance(sample, ElcoData) or not set(added).issubset(sample.zones):
+                    self.inventory_status = "unverified_zones"
+                    return
+            if self.unloading:
+                return
+            # Only additive, reviewed feature flags may change at runtime.
+            updated = dict(self._features)
+            for flag in (
+                "hpSys",
+                "hasEm20",
+                "hasMetering",
+                "hasTwoCoolingTemp",
+                "distinctHeatCoolSetpoints",
+                "hasVmc",
+                "hasSlp",
+                "hybridSys",
+            ):
+                if features.get(flag) is True:
+                    updated[flag] = True
+            if "zones" in features:
+                updated["zones"] = features["zones"]
+            self._zone_numbers = [*self._zone_numbers, *added]
+            self._features = updated
+            self.api.last_features = updated
+            self.api.last_features_response = payload
+            self.inventory_status = "checked"
 
     async def _async_refresh_deferred_discovery(self, *, refresh_core: bool = False) -> None:
         """Refresh slow read-only families after config-entry setup has completed."""
@@ -1277,6 +1375,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     raise UpdateFailed("Remocon requested a polling delay", retry_after=remaining)
                 if self._features is None:
                     self._features = await self.api.async_get_features()
+                    self._inventory_due = asyncio.get_running_loop().time() + _RECHECK_SECONDS
+                if self.inventory_status == "controller_changed":
+                    raise UpdateFailed("Controller family changed. Reload the integration.")
                 system_type = self._system_type()
                 if system_type not in (None, SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO):
                     raise UpdateFailed(f"Unsupported Remocon controller family ({system_type})")
@@ -1399,6 +1500,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 raise
 
     def _check_command_allowed(self) -> None:
+        if self.inventory_status == "controller_changed":
+            raise ElcoResponseError("Controller family changed. Reload the integration.")
         if self.unloading:
             raise ElcoResponseError("The integration is unloading")
         if remaining := self._gateway_backoff():

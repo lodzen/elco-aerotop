@@ -24,7 +24,7 @@ def _system_boolean(data: ElcoData, item_id: str, zone: int = 0) -> bool | None:
     value = item.get("value")
     if isinstance(value, bool):
         return value
-    if isinstance(value, int | float):
+    if isinstance(value, int | float) and value in (0, 1):
         return bool(value)
     return None
 
@@ -247,14 +247,9 @@ def _create_entities(
     ):
         entities.append(controller_error)
 
-    if features.get("hpSys") or _heat_pump_running(data) is not None:
-        entities.append(
-            ElcoBinarySensor(
-                coordinator,
-                "heat_pump_running",
-                _heat_pump_running,
-            )
-        )
+    running = ElcoBinarySensor(coordinator, "heat_pump_running", _heat_pump_running)
+    if running.confirmed("binary_sensor", running.is_on is not None):
+        entities.append(running)
     has_boiler = bool(
         features.get("hasBoiler")
         or features.get("convBoiler")
@@ -270,15 +265,15 @@ def _create_entities(
             )
         )
     if not features.get("dhwHidden", False):
-        entities.append(
-            ElcoBinarySensor(
-                coordinator,
-                "dhw_enabled",
-                lambda state: state.plant.dhw_enabled,
-                entity_category=EntityCategory.DIAGNOSTIC,
-                enabled_default=False,
-            )
+        enabled = ElcoBinarySensor(
+            coordinator,
+            "dhw_enabled",
+            lambda state: state.plant.dhw_enabled,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            enabled_default=False,
         )
+        if enabled.confirmed("binary_sensor", enabled.is_on is not None):
+            entities.append(enabled)
 
     for item_id, key, entity_category, enabled_default in (
         (
@@ -297,17 +292,17 @@ def _create_entities(
         ),
         ("Holiday", "holiday_active", EntityCategory.DIAGNOSTIC, True),
     ):
-        if data.discovery.system_item(item_id) is None:
-            continue
-        entities.append(
-            ElcoBinarySensor(
-                coordinator,
-                key,
-                lambda state, source=item_id: _system_boolean(state, source),
-                entity_category=entity_category,
-                enabled_default=enabled_default,
-            )
+        item_sensor = ElcoBinarySensor(
+            coordinator,
+            key,
+            lambda state, source=item_id: _system_boolean(state, source),
+            entity_category=entity_category,
+            enabled_default=enabled_default,
         )
+        if item_sensor.confirmed(
+            "binary_sensor", item_sensor.is_on is not None, probe="system_items"
+        ):
+            entities.append(item_sensor)
 
     plant_error_specs = (
         (
@@ -391,7 +386,7 @@ def _create_entities(
                     zone_number=zone_number,
                 )
             )
-        if data.discovery.system_item("IsZonePilotOn", zone_number) is not None:
+        if _system_boolean(data, "IsZonePilotOn", zone_number) is not None:
             entities.append(
                 ElcoBinarySensor(
                     coordinator,

@@ -185,10 +185,10 @@ keep their entity IDs and enabled settings.
 | Zone heating and cooling flow temperatures | `number.<device>_zone_<zone>_<season>_flow_temperature` | Enabled | Galevo returns the available flow item and permits writing | Typed input |
 | Zone heating and cooling flow offsets | `number.<device>_zone_<zone>_<season>_flow_offset` | Enabled | Galevo returns the available offset and permits writing | Slider |
 | Quiet mode, hot-water boost, automatic thermoregulation | `switch.<device>_quiet_mode`, `switch.<device>_domestic_hot_water_boost`, `switch.<device>_automatic_thermoregulation` | Enabled | Galevo returns the corresponding writable item | Read/write |
-| Zone 1 holiday operating level | `select.<device>_zone_1_holiday_operating_level` | Enabled | Heating circuit 1 exists; usable when BSB line 648 is returned | Read/write |
-| Heating circuit 714 frost protection setpoint | `number.<device>_heating_circuit_frost_protection_setpoint_714` | Disabled | A zone exists; usable when BSB lines 712 and 714 are returned | Read/write |
-| Heating circuit 720 heating curve slope | `number.<device>_heating_curve_slope_720` | Disabled | A zone exists; usable when BSB line 720 is returned | Read/write |
-| Heating circuit 730 summer/winter heating limit | `number.<device>_summer_winter_heating_limit_730` | Disabled | A zone exists; usable when BSB line 730 is returned | Read/write |
+| Zone 1 holiday operating level | `select.<device>_zone_1_holiday_operating_level` | Enabled | Circuit 1 reports a holiday level. Writing requires line 648 | Read/write |
+| Heating circuit 714 frost protection setpoint | `number.<device>_heating_circuit_frost_protection_setpoint_714` | Disabled | Line 714 is readable. Writes also require the upper limit from line 712 | Read/write |
+| Heating circuit 720 heating curve slope | `number.<device>_heating_curve_slope_720` | Disabled | BSB line 720 is readable and validated again before writing | Read/write |
+| Heating circuit 730 summer/winter heating limit | `number.<device>_summer_winter_heating_limit_730` | Disabled | BSB line 730 is readable and validated again before writing | Read/write |
 
 The Galevo plant-mode select uses the choices returned by the controller. Labels come
 from its option text, and the write validates and sends the associated numeric value.
@@ -236,9 +236,9 @@ These appear under Sensors and are enabled by default.
 | Zone `<zone>` heating flow temperature | `sensor.<device>_zone_<zone>_heating_flow_temperature` | °C | Zone system-data item is usable |
 | Zone `<zone>` cooling flow temperature | `sensor.<device>_zone_<zone>_cooling_flow_temperature` | °C | Zone system-data item is usable |
 | Zone `<zone>` derogation temperature | `sensor.<device>_zone_<zone>_derogation_temperature` | °C | Temporary zone override is returned |
-| Heat pump flow temperature | `sensor.<device>_heat_pump_flow_temperature` | °C | BSB heat-pump capability or datapoint exists, or Galevo returns the EM20 reading |
-| Heat pump return temperature | `sensor.<device>_heat_pump_return_temperature` | °C | Heat-pump capability or BSB point exists |
-| Heat pump flow setpoint | `sensor.<device>_heat_pump_flow_setpoint` | °C | Heat-pump capability or BSB point exists |
+| Heat pump flow temperature | `sensor.<device>_heat_pump_flow_temperature` | °C | The BSB flow temperature is readable, or Galevo returns the EM20 reading |
+| Heat pump return temperature | `sensor.<device>_heat_pump_return_temperature` | °C | The corresponding BSB temperature is readable |
+| Heat pump flow setpoint | `sensor.<device>_heat_pump_flow_setpoint` | °C | The corresponding BSB temperature is readable |
 
 Temperature and pressure entities use measurement state classes. A BSB communication or
 out-of-service flag makes only the affected entity unavailable.
@@ -396,7 +396,7 @@ supply only some readings. Once the sensors appear, use their actual entity IDs 
 
 | Entity | Typical entity ID | Default | Created when |
 |---|---|:---:|---|
-| Heat pump running | `binary_sensor.<device>_heat_pump_running` | Enabled | Heat-pump capability or running value exists |
+| Heat pump running | `binary_sensor.<device>_heat_pump_running` | Enabled | A running state is returned |
 | Flame on | `binary_sensor.<device>_flame_on` | Enabled | Boiler capability or flame state exists |
 | Zone `<zone>` heat request | `binary_sensor.<device>_zone_<zone>_heat_request` | Enabled | A zone request flag is returned |
 | Domestic hot water boost | `binary_sensor.<device>_dhw_boost` | Enabled | Remocon returns `IsDhwBoost` |
@@ -533,7 +533,7 @@ current-holiday writes, and schedule discovery still need reports from populated
 | Appliance serial | `sensor.<device>_appliance_serial` | Metadata | Plant-header or BSB appliance API returns it |
 | Plant owner | `sensor.<device>_plant_owner` | Metadata | Plant-user API returns a first or last name |
 | Account language | `sensor.<device>_account_language` | Metadata | Plant-user API returns it |
-| Bus devices | `sensor.<device>_bus_devices` | Inventory | Galevo returns a bus-device list |
+| Bus devices | `sensor.<device>_bus_devices` | Inventory | Galevo returns a named bus device |
 | Gateway signal level | `sensor.<device>_gateway_signal_level` | Connectivity | Galevo returns mobile menu item 119 |
 | Weather | `sensor.<device>_weather` | Status | Remocon returns `Weather` |
 | Quiet mode | `binary_sensor.<device>_quiet_mode` | Status | Remocon returns `IsQuite` |
@@ -587,21 +587,21 @@ Remocon can also provide these optional readings.
 | Owner phone | `sensor.<device>_owner_phone` | Plant-user API returns it |
 | Owner mobile phone | `sensor.<device>_owner_mobile_phone` | Plant-user API returns it |
 | Zone `<zone>` mode | `sensor.<device>_zone_<zone>_mode` | Current mode exists; duplicates native/select state |
-| Domestic hot water enabled | `binary_sensor.<device>_dhw_enabled` | DHW is not hidden |
+| Domestic hot water enabled | `binary_sensor.<device>_dhw_enabled` | DHW is visible and returns an enabled state |
 | Zone `<zone>` heating active | `binary_sensor.<device>_zone_<zone>_heating_active` | Flag is returned; duplicates thermostat activity |
 | Zone `<zone>` cooling active | `binary_sensor.<device>_zone_<zone>_cooling_active` | Cooling and flag are returned |
-| Heating circuit 700 operating mode | `sensor.<device>_heating_circuit_operating_mode_700` | A zone or BSB point exists |
-| Heating circuit 710 comfort setpoint | `sensor.<device>_heating_circuit_comfort_setpoint_710` | A zone or BSB point exists |
-| Heating circuit 712 reduced setpoint | `sensor.<device>_heating_circuit_reduced_setpoint_712` | A zone or BSB point exists |
-| Heating circuit 714 frost setpoint | `sensor.<device>_heating_circuit_frost_protection_setpoint_714` | A zone or BSB point exists |
-| Heating circuit 720 curve slope | `sensor.<device>_heating_curve_slope_720` | A zone or BSB point exists |
-| Heating circuit 730 summer/winter limit | `sensor.<device>_summer_winter_heating_limit_730` | A zone or BSB point exists |
-| Heat pump gas temperature | `sensor.<device>_heat_pump_gas_temperature` | Heat-pump capability or point exists |
-| Source outlet temperature | `sensor.<device>_source_outlet_temperature` | Heat-pump capability or point exists |
-| Source outlet temperature minimum (8430) | `sensor.<device>_source_outlet_temperature_minimum` | Remocon advertises heat-pump capability |
-| Hot gas temperature | `sensor.<device>_hot_gas_temperature` | Heat-pump capability or point exists |
-| Cooling circuit 2 flow temperature | `sensor.<device>_cooling_circuit_2_flow_temperature` | Gateway advertises cooling |
-| Cooling circuit 2 flow setpoint | `sensor.<device>_cooling_circuit_2_flow_setpoint` | Gateway advertises cooling |
+| Heating circuit 700 operating mode | `sensor.<device>_heating_circuit_operating_mode_700` | The corresponding BSB point is readable |
+| Heating circuit 710 comfort setpoint | `sensor.<device>_heating_circuit_comfort_setpoint_710` | The corresponding BSB point is readable |
+| Heating circuit 712 reduced setpoint | `sensor.<device>_heating_circuit_reduced_setpoint_712` | The corresponding BSB point is readable |
+| Heating circuit 714 frost setpoint | `sensor.<device>_heating_circuit_frost_protection_setpoint_714` | The corresponding BSB point is readable |
+| Heating circuit 720 curve slope | `sensor.<device>_heating_curve_slope_720` | The corresponding BSB point is readable |
+| Heating circuit 730 summer/winter limit | `sensor.<device>_summer_winter_heating_limit_730` | The corresponding BSB point is readable |
+| Heat pump gas temperature | `sensor.<device>_heat_pump_gas_temperature` | The corresponding BSB temperature is readable |
+| Source outlet temperature | `sensor.<device>_source_outlet_temperature` | The corresponding BSB temperature is readable |
+| Source outlet temperature minimum (8430) | `sensor.<device>_source_outlet_temperature_minimum` | BSB line 8430 is readable |
+| Hot gas temperature | `sensor.<device>_hot_gas_temperature` | The corresponding BSB temperature is readable |
+| Cooling circuit 2 flow temperature | `sensor.<device>_cooling_circuit_2_flow_temperature` | Cooling is supported and the point is readable |
+| Cooling circuit 2 flow setpoint | `sensor.<device>_cooling_circuit_2_flow_setpoint` | Cooling is supported and the point is readable |
 
 Changing the first BSB heating circuit's mode, Comfort
 setpoint, or Reduced setpoint through Home Assistant queues a single read of line 700,
@@ -610,8 +610,8 @@ returned value, including an unchanged value. A failed or missing read makes tha
 diagnostic unavailable. External changes are picked up by normal background discovery.
 
 **Source outlet temperature minimum** is a read-only temperature sensor. The first read runs
-after setup, and subsequent reads run about once an hour. If Remocon does not return the
-datapoint, the sensor is unavailable.
+after setup, and subsequent reads run about once an hour. The sensor appears after the first
+usable value. A later outage makes it unavailable.
 
 To start recording, find the sensor under **Settings → Devices & services → Entities**, filter
 by **Disabled**, then open the entity settings and turn on **Enabled**. Add it to a
@@ -674,7 +674,8 @@ an optional SPF tile.
 
 ### BSB annual records
 
-BSB exposes ten fixed history slots with eight fields each. These 80 diagnostic entities are
+BSB supports up to ten history slots with eight fields each. Only fields that have returned a
+usable reading appear. These diagnostic entities are
 **disabled by default**. Every display name starts with `Annual energy record <slot> –` so
 Home Assistant groups the eight fields of each record together.
 
@@ -728,8 +729,8 @@ The same structure applies to every stored year:
 The repeated visible line number does not mean that fixed day and performance factor are one JSON
 value: Remocon returns them at separate verified internal addresses. Each of the eight children
 also has its own BSB `osv` (out-of-service) flag. An unchecked **OFF** box means `osv: false` and
-the child is usable; a checked **OFF** box means `osv: true` and only that corresponding Home
-Assistant entity becomes unavailable. The integration reads these flags but does not expose them
+the child is usable; a checked **OFF** box means `osv: true`. That field waits for a valid reading or
+becomes unavailable if previously confirmed. The integration reads these flags but does not expose them
 as writable switches because the controller's per-field service write contract has not been
 verified.
 
@@ -745,6 +746,39 @@ for comparing ELCO's stored historic heating, DHW, cooling, input, output, and p
 They are **not suitable as direct Home Assistant Energy Dashboard inputs**, which require a
 continuously increasing total or interval statistics with defined reset behavior. A communication
 or out-of-service flag affects only its corresponding child entity.
+
+## Discovery and upgrades
+
+A controller family determines which data the integration knows how to interpret.
+Each optional reading needs its own usable value or a specific signal of support.
+Zero, an inactive switch and an empty list of predictive notices are valid observations.
+A missing list gives no count. Permission errors and out-of-service flags leave new
+readings pending. Once confirmed, an optional reading can recover under its existing ID
+after an outage or a restart. Disabled diagnostics stay disabled until you enable them.
+
+### Review older entries
+
+1. Wait for the first background refresh to finish. Open **Settings → Devices & services →
+   ELCO Aerotop** and choose **Download diagnostics** from the entry menu.
+2. In `capability_review`, look at `unconfirmed_registry_entries`. Each row shows the domain,
+   integration key, reason, disabled and custom-name flags, and counts of direct references
+   from automations and scripts. `waiting_by_reason` also counts candidates without an entity.
+   The report contains no user-defined names or entity IDs.
+3. Treat this as a snapshot. Older releases did not record confirmation for most fields. A
+   temporary outage can put a previously working reading on this list. Check its history,
+   **Related**, dashboards, templates and external consumers. A count of zero cannot rule
+   out indirect references. The integration leaves existing entries alone.
+4. To stop tracking a confirmed unused entry, open its settings under **Entities** and turn
+   **Enabled** off. Turn it back on there to reverse the choice. Avoid deleting entries
+   to clear the health warning. **Cancel holiday** remains unavailable when no holiday is active.
+
+The background job rechecks the feature inventory at most once every 24 hours while loaded.
+To bound request bursts, additions of more than six zones at once require an entry reload.
+New BSB zones receive an isolated test read before joining the regular poll. Galevo can
+read zones independently. Added hardware can expose new readings after the next applicable
+poll. Reload the integration to check immediately, after removing hardware or when changing
+controllers. Incomplete inventories cannot remove zones. A reported family change blocks
+writes until reload. Unknown families need a reviewed protocol mapping.
 
 ## Why an expected entity may be absent or unavailable
 

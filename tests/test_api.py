@@ -1273,6 +1273,24 @@ async def test_zone_holiday_rejects_past_end_before_network_access() -> None:
         )
 
 
+async def test_inventory_read_does_not_change_active_family_before_validation():
+    current = {"data": {"plant": {"systemType": 5}, "features": {"hpSys": True}}}
+    candidate = {"data": {"plant": {"systemType": 3}, "features": {"hasEm20": True}}}
+    session = FakeSession(
+        [
+            *login_responses(),
+            FakeResponse(json_data=current),
+            FakeResponse(json_data=candidate),
+        ]
+    )
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    active = await client.async_get_features()
+    assert await client.async_read_features() == (candidate, {"hasEm20": True})
+    assert client.last_features_response == current
+    assert client.last_features == active
+    assert client.system_type == 5
+
+
 @pytest.mark.asyncio
 async def test_zone_holiday_rejects_unverified_inactive_slot_reuse() -> None:
     client = ElcoApiClient(FakeSession([]), "user", "pass", "gateway", "https://example.test")

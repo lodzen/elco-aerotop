@@ -276,5 +276,9 @@ def _create_entities(
         entities.append(ElcoPlantModeSelect(coordinator))
     # Holiday operating level is a BSB data point; no Galevo equivalent.
     if 1 in coordinator.data.zones and not galevo:
-        entities.append(ElcoHolidayOperatingLevelSelect(coordinator))
+        holiday = ElcoHolidayOperatingLevelSelect(coordinator)
+        if holiday.confirmed(
+            "select", holiday.current_option is not None, address=HOLIDAY_OPERATING_LEVEL_ADDRESS
+        ):
+            entities.append(holiday)
     async_add_entities(entities)

@@ -100,6 +100,9 @@ async def test_holiday_event_uses_installation_language(hass, monkeypatch, langu
 
 async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass, monkeypatch):
     api, _ = fake_gateway(monkeypatch)
+    api.async_get_bsb_points.side_effect = lambda addresses: (
+        {"333491": {"valueAsNumber": 3.2}} if "333491" in addresses else {}
+    )
     entry, thermostat, disabled = existing_entry(hass)
     registry = er.async_get(hass)
     outside = registry.async_get_or_create(

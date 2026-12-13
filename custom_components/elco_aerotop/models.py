@@ -127,10 +127,15 @@ def bsb_point_field_value(point: Any, name: str, index: int) -> Any:
             isinstance(field_name, str)
             and " ".join(field_name.casefold().split()) == normalized_name
         ):
-            return bsb_point_value(item)
+            return bsb_point_value(item) if bsb_point_available(item) else None
 
     if 0 <= index < len(fields) and isinstance(fields[index], dict):
-        return bsb_point_value(fields[index])
+        candidate = fields[index]
+        # Never copy a different named maintenance field into a missing slot.
+        label = candidate.get("name") or candidate.get("label")
+        if isinstance(label, str) and label.casefold().startswith("maintenance "):
+            return None
+        return bsb_point_value(candidate) if bsb_point_available(candidate) else None
     return None
 
 
@@ -146,12 +151,12 @@ def bsb_point_date(point: Any) -> date | None:
             value = bsb_point_field_value(point, field_name, index)
             try:
                 components[field_name] = int(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 break
         else:
             try:
                 return date(components["yyyy"], components["MM"], components["dd"])
-            except ValueError:
+            except (ValueError, OverflowError):
                 pass
 
     # Live ReadDataPoints responses flatten compound fixed-day values to a
@@ -193,7 +198,7 @@ def bsb_point_datetime(point: Any) -> datetime | None:
             value = bsb_point_value(matching_field)
             try:
                 components[field_name] = int(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 break
         else:
             try:
@@ -205,7 +210,7 @@ def bsb_point_datetime(point: Any) -> datetime | None:
                     components["mm"],
                     components["ss"],
                 )
-            except ValueError:
+            except (ValueError, OverflowError):
                 pass
 
     # ReadDataPoints commonly flattens the clock to ``YYYY/MM/DD HH:mm:ss``.
@@ -229,7 +234,9 @@ def bsb_point_available(point: Any) -> bool:
     """Return whether Remocon reports a currently readable BSB datapoint."""
     if not isinstance(point, dict):
         return False
-    if any(point.get(flag) is True for flag in ("osv", "anyError", "deviceFailure")):
+    if point.get("available") is False or point.get("isAvailable") is False:
+        return False
+    if any(_boolean(point.get(flag)) is True for flag in ("osv", "anyError", "deviceFailure")):
         return False
     for error_code in ("bsbErrorCode", "commErrorCode"):
         if point.get(error_code) not in (None, 0, "0"):

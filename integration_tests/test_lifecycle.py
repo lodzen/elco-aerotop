@@ -30,6 +30,10 @@ def fake_gateway(monkeypatch, *, gate=None, fail_first=False):
     api.gateway_id = GATEWAY_ID
     api.last_features_response = {"data": {"plant": {"systemType": 5}}}
     api.async_get_features.return_value = FIXTURE["features"]
+    api.async_read_features.side_effect = lambda: (
+        api.last_features_response,
+        api.async_get_features.return_value,
+    )
     api.async_get_zone_numbers.return_value = [1]
     api.async_get_system_items.return_value = FIXTURE["system_items"]
     api.async_get_plant_metadata.return_value = FIXTURE["plant_metadata"]
@@ -487,11 +491,10 @@ async def test_bsb_flow_readings_arrive_before_other_diagnostics(hass, monkeypat
             ("heat_pump_flow_setpoint", None),
         ):
             entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{GATEWAY_ID}_{key}")
-            state = hass.states.get(entity_id)
             if expected is None:
-                assert state.state == "unavailable"
+                assert entity_id is None  # Out of service on the first sample.
             else:
-                assert float(state.state) == expected
+                assert float(hass.states.get(entity_id).state) == expected
         discovery = entry.runtime_data.data.discovery
         assert discovery.probe_status["bsb_points:maintenance_message"] == "available"
         assert discovery.bsb_points["327836"]["valueAsNumber"] == 0

@@ -5,7 +5,46 @@ from __future__ import annotations
 from typing import Any
 
 from .control_mapping import DHW_MODE_ON, dhw_operations, zone_hvac_modes
-from .models import ElcoData, PlantState, ZoneState, galevo_item_writable
+from .models import ElcoData, PlantState, ZoneState, bsb_point_available, galevo_item_writable
+
+
+def missing_reason(data: ElcoData, *, address: str | None = None, probe: str | None = None) -> str:
+    """Summarize evidence without recording gateway values or error messages."""
+    if address is not None:
+        point = data.discovery.bsb_points.get(address)
+        if isinstance(point, dict):
+            if point.get("osv") is True:
+                return "out_of_service"
+            return "invalid_value" if bsb_point_available(point) else "point_error"
+    status = data.discovery.probe_status.get(probe or "", "")
+    if "restricted:" in status or "http_403" in status:
+        return "restricted"
+    if status.startswith("unsupported:"):
+        return "unsupported_source"
+    if status.startswith(("unavailable", "backoff:", "deferred:")):
+        return "source_unavailable"
+    return "no_evidence"
+
+
+def confirmed_zones(features: dict[str, Any]) -> set[int] | None:
+    """Read an explicit zone inventory without the initial zone-one fallback."""
+    zones = features.get("zones")
+    if not isinstance(zones, list) or not zones:
+        return None
+    numbers = set()
+    seen = set()
+    for zone in zones:
+        if not isinstance(zone, dict) or type(zone.get("isHidden", False)) is not bool:
+            return None
+        number = zone.get("num")
+        if isinstance(number, str) and number.isascii() and number.isdecimal() and len(number) <= 3:
+            number = int(number)
+        if type(number) is not int or number < 1 or number in seen:
+            return None
+        seen.add(number)
+        if not zone.get("isHidden"):
+            numbers.add(number)
+    return numbers or None
 
 
 def supports_cooling(features: dict[str, Any], zone: ZoneState) -> bool:

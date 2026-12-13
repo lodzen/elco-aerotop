@@ -16,7 +16,10 @@ DEVICE_SLUG = f"elco_aerotop_{GATEWAY_ID.lower()}"
 @pytest.mark.parametrize("language", ["en", "de", "fr", "it"])
 async def test_default_ids_match_across_languages(hass, monkeypatch, request, family, language):
     if family == "bsb":
-        fake_gateway(monkeypatch)
+        api, _ = fake_gateway(monkeypatch)
+        api.async_get_bsb_points.side_effect = lambda addresses: (
+            {"333491": {"valueAsNumber": 3.2}} if "333491" in addresses else {}
+        )
         entry = make_entry(hass)
     else:
         api, entry, _ = request.getfixturevalue("galevo_metering")
