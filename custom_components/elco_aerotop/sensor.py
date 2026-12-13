@@ -62,6 +62,7 @@ from .models import (
     galevo_item_available,
     parse_number,
 )
+from .pressure import heating_circuit_pressure
 
 
 class ElcoSensor(ElcoAerotopEntity, SensorEntity):
@@ -337,14 +338,6 @@ def _bsb_value(data: ElcoData, address: str) -> Any:
 
 def _has_system_item(data: ElcoData, item_id: str, zone: int = 0) -> bool:
     return system_item_number(data, item_id, zone) is not None
-
-
-def _heating_circuit_pressure(data: ElcoData) -> float | None:
-    primary = system_item_number(data, "HeatingCircuitPressure")
-    if primary is not None or data.discovery.system_type == SYSTEM_TYPE_GALEVO:
-        return primary
-    address = BSB_ENTITY_ADDRESSES["heating_circuit_pressure"]
-    return parse_number(_bsb_value(data, address)) if _bsb_available(data, address) else None
 
 
 def _system_item_label(data: ElcoData, item_id: str, zone: int = 0) -> str | float | None:
@@ -1190,16 +1183,15 @@ def _create_entities(
             )
         )
 
-    if (bsb_family and data.zones) or _heating_circuit_pressure(data) is not None:
-        entities.append(
-            ElcoSensor(
-                coordinator,
-                "heating_circuit_pressure",
-                _heating_circuit_pressure,
-                pressure=True,
-                available_fn=lambda state: _heating_circuit_pressure(state) is not None,
-            )
-        )
+    pressure = ElcoSensor(
+        coordinator,
+        "heating_circuit_pressure",
+        heating_circuit_pressure,
+        pressure=True,
+        available_fn=lambda state: heating_circuit_pressure(state) is not None,
+    )
+    if heating_circuit_pressure(data) is not None or pressure.has_registry_entry("sensor"):
+        entities.append(pressure)
 
     for source, key, diagnostic in (
         (

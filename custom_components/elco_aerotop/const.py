@@ -16,6 +16,7 @@ USER_AGENT: Final = "ELCO-Aerotop-Home-Assistant/0.3.10"
 CONF_BASE_URL: Final = "base_url"
 CONF_GATEWAY_ID: Final = "gateway_id"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
+CONF_TANK_CHARGING: Final = "tank_charging"
 
 PLATFORMS: Final = [
     "binary_sensor",

@@ -34,11 +34,13 @@ from .bsb_controls import (
     holiday_level_value,
 )
 from .capabilities import supports_cooling, supports_scheduled_dhw_comfort_write
+from .charging import TankCharging
 from .const import (
     BSB_DISCOVERY_GROUPS,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
+    CONF_TANK_CHARGING,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
@@ -53,7 +55,7 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .galevo import next_time_program_transition
+from .galevo import effective_dhw_target_temperature, next_time_program_transition
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -70,6 +72,7 @@ from .models import (
     galevo_item_writable,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
+from .pressure import PRESSURE_INPUTS, needs_pressure_check, pressure_evidence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -203,6 +206,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._hp_status_items: dict[str, dict[str, Any]] = {}
         # A fresh EM20 batch can confirm a new pairing even if the flow repeats.
         self.em20_status_sequence = 0
+        self.tank_charging = TankCharging()
+        self._core_sequence = 0
+        self._flow_sequence: int | None = None
+        self._pressure_lock = asyncio.Lock()
+        self._pressure_inputs: dict[str, Any] | None = None
         self._pending_zone_lines: set[str] = set()
         self._bsb_live_supported = False
         self.initial_refresh_task: asyncio.Task[None] | None = None
@@ -221,6 +229,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._successful_update_listeners: set[Callable[[], None]] = set()
         self._dhw_transition_unsub: Callable[[], None] | None = None
         entry.async_on_unload(self._cancel_dhw_transition_timer)
+
+    @property
+    def use_tank_charging(self) -> bool:
+        """Limit the trial to opted-in EM20 gateways."""
+        return (
+            self._system_type() == SYSTEM_TYPE_GALEVO
+            and (self._features or {}).get("hasEm20") is True
+            and self.config_entry is not None
+            and self.config_entry.options.get(CONF_TANK_CHARGING) is True
+        )
 
     def _cancel_dhw_transition_timer(self) -> None:
         """Drop the pending weekly-program boundary wakeup, if any."""
@@ -247,6 +265,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._dhw_transition_unsub = None
         if self.unloading:
             return
+        if (
+            self.use_tank_charging
+            and self.data is not None
+            and self.tank_charging.target
+            != effective_dhw_target_temperature(self.data, dt_util.now())
+        ):
+            # The new target is known but the last tank sample predates it.
+            self.tank_charging.clear()
+            self._flow_sequence = None
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
@@ -316,7 +343,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     self._probe_failures[name] = (reason, now + delay)
                 else:
                     self._probe_failures.pop(name, None)
-            elif not name.startswith(_ENERGY_PROBE) and not isinstance(
+            elif not name.startswith((_ENERGY_PROBE, "pressure_input:")) and not isinstance(
                 err, ElcoAuthenticationError
             ):
                 reason = type(err).__name__
@@ -782,6 +809,47 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if has_galevo_metering:
                 await self._async_refresh_galevo_metering(features, has_cooling)
 
+    async def async_pressure_inputs(self) -> dict[str, Any] | None:
+        """Check candidate inputs once per entry load, only on diagnostic download."""
+        async with self._pressure_lock:
+            if self._pressure_inputs is not None:
+                return dict(self._pressure_inputs)
+            if (
+                self.data is None
+                or not self.last_update_success
+                or not needs_pressure_check(self.data)
+                or self._gateway_backoff()
+                or self._command_lock.locked()
+                or self._gateway_lock.locked()
+            ):
+                return None
+            results: dict[str, Any] = {}
+            self._pressure_inputs = results
+            for line, address in PRESSURE_INPUTS.items():
+                if self.unloading or self._command_lock.locked() or self._gateway_backoff():
+                    break
+                probe = f"pressure_input:{line}"
+                status: dict[str, str] = {}
+                try:
+                    async with asyncio.timeout(4):
+                        response = await self._async_serialized_optional_probe(
+                            probe,
+                            lambda address=address: self.api.async_get_bsb_points((address,)),
+                            status,
+                            timeout_seconds=3,
+                        )
+                except (TimeoutError, _OptionalDiscoveryAborted):
+                    results[line] = {"status": status.get(probe, "interrupted")}
+                    break
+                if isinstance(response, dict):
+                    results[line] = pressure_evidence(response.get(address))
+                else:
+                    reason = status[probe]
+                    results[line] = {"status": reason}
+                    if reason != "unavailable:http_500":
+                        break
+            return dict(results)
+
     async def _async_energy_points(
         self, addresses: tuple[str, ...], status: dict[str, str]
     ) -> dict[str, Any] | None:
@@ -878,9 +946,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     def _live_bsb_points(self) -> dict[str, dict[str, Any]]:
         return self._hp_status_items if self._system_type() == SYSTEM_TYPE_BSB else {}
 
-    async def _async_poll_heat_pump(self, read_live: bool) -> None:
+    async def _async_poll_heat_pump(self, read_live: bool, capture: int | None = None) -> None:
         if read_live:
-            await self._async_refresh_hp_status()
+            await self._async_refresh_hp_status(capture)
         if (
             self._system_type() == SYSTEM_TYPE_BSB
             and self._features is not None
@@ -888,7 +956,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         ):
             await self._async_refresh_operating_status()
 
-    async def _async_refresh_hp_status(self) -> None:
+    async def _async_refresh_hp_status(self, capture: int | None = None) -> None:
         """Read one optional heat-pump status batch after publishing core data."""
         items: dict[str, dict[str, Any]] = {}
         em20_batch_completed = False
@@ -922,6 +990,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
         if em20_batch_completed:
             self.em20_status_sequence += 1
+            if self.use_tank_charging:
+                self._flow_sequence = capture
         self._publish_hp_status(items, em20_batch_completed=em20_batch_completed)
 
     @callback
@@ -945,6 +1015,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
         )
         self.data = replace(self.data, discovery=discovery)
+        if em20_batch_completed and self._flow_sequence == self._core_sequence:
+            self.tank_charging.assist(self.data, dt_util.now())
         self.async_update_listeners()
 
     @callback
@@ -974,6 +1046,19 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(discovery.menu_items),
         )
         self.data = replace(current, discovery=discovery)
+        if self.use_tank_charging and current.discovery.schedules != discovery.schedules:
+            now = dt_util.now()
+            target = effective_dhw_target_temperature(self.data, now)
+            if target != self.tank_charging.target:
+                self.tank_charging.clear()
+                # Only complete a deferred observation within the same schedule period.
+                captured = current.captured_at.astimezone(now.tzinfo)
+                if target is not None and target == effective_dhw_target_temperature(
+                    self.data, captured
+                ):
+                    self.tank_charging.observe(self.data, now)
+                    if self._flow_sequence == self._core_sequence:
+                        self.tank_charging.assist(self.data, now)
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
@@ -1151,7 +1236,14 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
             bsb_live_points=self._live_bsb_points,
         )
-        return replace(data, discovery=discovery)
+        snapshot = replace(data, discovery=discovery)
+        self._core_sequence += 1
+        if self.use_tank_charging:
+            self._flow_sequence = None
+            if not self.last_update_success:
+                self.tank_charging.clear()
+            self.tank_charging.observe(snapshot, dt_util.now())
+        return snapshot
 
     def _record_snapshot(self, data: ElcoData) -> None:
         """Track the last complete snapshot or shorten polling during zone recovery."""
@@ -1258,7 +1350,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     self._async_poll_heat_pump(
                         system_type == SYSTEM_TYPE_GALEVO
                         or start_slow_discovery
-                        or self._bsb_live_supported
+                        or self._bsb_live_supported,
+                        self._core_sequence,
                     ),
                     f"{DOMAIN} heat pump status",
                     eager_start=False,
@@ -1736,11 +1829,19 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     ) -> None:
         expected: tuple[float, float | None] | None = None
         changed_mode = False
+        displayed_mode = self.data.plant.dhw_mode.value if self.data is not None else None
 
         async def write(data: ElcoData) -> None:
             nonlocal expected, changed_mode
             plant = data.plant
             if comfort is not None or reduced is not None:
+                # Scheduled comfort and Always Active share the comfort argument
+                # but write different endpoints. Never retarget an edit in flight.
+                if displayed_mode is None or plant.dhw_mode.value != displayed_mode:
+                    self._publish_galevo_snapshot(data)
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN, translation_key="dhw_mode_changed"
+                    )
                 if mode is not None and mode != plant.dhw_mode.value:
                     # Reject invalid targets before changing the operating mode.
                     replace(

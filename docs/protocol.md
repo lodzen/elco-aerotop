@@ -117,6 +117,26 @@ confirms the displayed lines and units. It showed four measurements and dashes f
 Read Remocon's engineering values directly, without applying a raw bus scaling factor.
 No live power or flow address is included in the writable allowlist.
 
+### RVS61 pressure diagnostics
+
+The circuit sensor still uses `HeatingCircuitPressure` or BSB address `340067`.
+When both are missing on an identified RVS61 heat pump, downloading diagnostics
+after normal discovery can trigger up to three additional serialized, read-only
+requests. The check runs at most once per loaded entry. It stops on throttling,
+timeouts and access failures. It does not change periodic polling.
+
+| Candidate line | Input | Candidate Remocon address |
+|---|---|---|
+| 9005 | H1 | 329733 |
+| 9006 | H2 | 395269 |
+| 9009 | H3 | 460805 |
+
+These are candidates derived from the [BSB-LAN register table](https://github.com/fredlcore/BSB-LAN/blob/08a8b1237efdef10fe51ac42848334852a5bac71/BSB_LAN/BSB_LAN_custom_defs.h.default#L11676-L11678).
+The `pressure_inputs` section contains a status for each attempted read and, where
+available, an unverified number. A working input may monitor a different circuit.
+Confirm the controller assignment, units and scale before using any candidate as
+a pressure source. Missing data gives no indication of actual system pressure.
+
 ### BSB generator counters and metering
 
 The BSB-LAN catalogue and address encoding identify these read-only datapoints. The integration

@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict:
     """Return redacted diagnostics."""
     coordinator = entry.runtime_data
+    pressure = await coordinator.async_pressure_inputs()
     raw_data = asdict(coordinator.data) if coordinator.data is not None else None
     secrets = {
         str(entry.data.get(CONF_USERNAME, "")),
@@ -26,6 +27,7 @@ async def async_get_config_entry_diagnostics(
         str(entry.data.get(CONF_GATEWAY_ID, "")),
     }
     return {
+        **({"pressure_inputs": pressure} if pressure else {}),
         "config": async_redact_data(
             entry.data,
             {CONF_USERNAME, CONF_PASSWORD, CONF_GATEWAY_ID},

@@ -2,6 +2,15 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b6
+
+- Stop a Galevo hot-water temperature edit if the gateway mode has changed or become unknown during the command. Refresh the displayed target and ask for a retry. Time Based edits still change scheduled comfort.
+- Add an experimental option for Galevo EM20 systems. Tank temperature and the effective schedule can hold a reheat through a short defrost. A fresh flow sample can help detect a missed start. The existing flow estimate stays the default.
+- Check three candidate RVS61 pressure inputs when diagnostics are downloaded on eligible heat pumps with missing pressure. Keep results separate from the circuit sensor and wait for a valid measurement before creating new pressure entities.
+- Keep the polling interval, Flow card, direct Q3 output and heating and cooling reports unchanged.
+
+Thanks to @lodzen for the field recording in #42, the schedule work in #43, the charging and trend analysis in #44 and the hydraulic layout discussion in #45. See [field testing](docs/entities.md#estimated-charging-trial) for setup and limitations.
+
 ## 0.5.16b5
 
 The Flow card removes the external power and electricity counter rows and their editor settings. Independent meter readings and Remocon updates can represent different moments in a heating cycle. The heat pump panel keeps its temperature difference and maintenance rows.

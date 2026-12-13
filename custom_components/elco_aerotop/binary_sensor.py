@@ -116,12 +116,18 @@ class ElcoDhwChargingEstimateSensor(ElcoDhwOutputSensor):
 
     @property
     def is_on(self) -> bool | None:
+        if self.coordinator.use_tank_charging:
+            return self.coordinator.tank_charging.state
         return self._pairing
 
     @property
     def available(self) -> bool:
         data = self.coordinator.data
-        return super().available and data is not None and dhw_charging_inputs_available(data)
+        return (
+            super().available
+            and data is not None
+            and (self.coordinator.use_tank_charging or dhw_charging_inputs_available(data))
+        )
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -211,7 +217,11 @@ def _create_entities(
     if data.discovery.system_type == SYSTEM_TYPE_GALEVO and features.get("hasEm20") is True:
         # The estimate is opt-in while its accuracy is evaluated upstream.
         charging = ElcoDhwChargingEstimateSensor(coordinator)
-        if dhw_charging_inputs_available(data) or charging.has_registry_entry("binary_sensor"):
+        if (
+            dhw_charging_inputs_available(data)
+            or (coordinator.use_tank_charging and data.plant.dhw_current_temperature is not None)
+            or charging.has_registry_entry("binary_sensor")
+        ):
             entities.append(charging)
 
     if _gateway_online(data) is not None:

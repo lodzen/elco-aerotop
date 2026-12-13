@@ -228,7 +228,7 @@ These appear under Sensors and are enabled by default.
 | Domestic hot water effective target temperature | `sensor.<device>_dhw_effective_target_temperature` | °C | Read-only Galevo target for the current period or mode |
 | Domestic hot water scheduled period | `sensor.<device>_dhw_scheduled_period` | — | Galevo Time Based mode and weekly program are available |
 | Plant mode status | `sensor.<device>_plant_mode_status` | — | Galevo returns `PlantMode` |
-| Heating circuit pressure | `sensor.<device>_heating_circuit_pressure` | bar | System data or BSB pressure fallback is supported |
+| Heating circuit pressure | `sensor.<device>_heating_circuit_pressure` | bar | Discovered after the first valid system or BSB reading, including zero. Existing IDs survive outages. |
 | Heating circuit flow temperature | `sensor.<device>_heating_circuit_flow_temperature` | °C | System data or an EM20 fallback is available |
 | Heating circuit flow setpoint temperature | `sensor.<device>_heating_circuit_flow_setpoint_temperature` | °C | System data is supported |
 | Zone `<zone>` desired temperature | `sensor.<device>_zone_<zone>_desired_temperature` | °C | Effective zone request is returned |
@@ -400,10 +400,37 @@ supply only some readings. Once the sensors appear, use their actual entity IDs 
 | Flame on | `binary_sensor.<device>_flame_on` | Enabled | Boiler capability or flame state exists |
 | Zone `<zone>` heat request | `binary_sensor.<device>_zone_<zone>_heat_request` | Enabled | A zone request flag is returned |
 | Domestic hot water boost | `binary_sensor.<device>_dhw_boost` | Enabled | Remocon returns `IsDhwBoost` |
-| Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Disabled | Galevo EM20 flow temperature and heating flow setpoint exist |
+| Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Disabled | Galevo EM20 with flow inputs or the optional tank trial |
 
 On cooling-capable systems, heat request may represent a combined heating-or-cooling request. The
 thermostat activity is preferable when separate heating/cooling flags are returned.
+
+### Estimated charging trial
+
+On a Galevo system with an EM20, enable **Estimated DHW charging** on the device.
+To try the alternative method, open the integration's options and select
+**Use tank temperature and flow to estimate hot-water charging (experimental)**.
+Leave the polling interval unchanged for comparison. Turn the option off to return to
+the default flow estimate. Both methods use the same entity and its existing history.
+
+The trial assumes charging demand at least 7 K below the effective hot-water target.
+Fresh flow at least 11 K above the heating setpoint can also start the estimate below
+target. A brief flow dip or defrost does not end a charge. Reaching target ends it.
+If the peak was missed, a peak within 2 K followed by two distinct drops totalling
+at least 0.5 K can end the estimate early. A draw near the target can mimic this pattern.
+The thresholds are based on one installation. This is an estimate of a charging cycle,
+not independent proof of compressor activity or valve position.
+
+A restart, lost input or changed schedule target discards old evidence. A tank between
+the thresholds may show unavailable until new evidence arrives. An unchanging mid-band
+estimate expires on a subsequent sample after three hours without progress.
+Short cycles can fall entirely between polls. Check the actual setting and your
+automations before opting in. The schedule sensor and Flow card can show the current
+economy target while the water heater still edits scheduled comfort in Time Based mode.
+If the operating mode changes during a temperature edit, review the refreshed target
+and retry. The separate permanent setting belongs to Always Active mode.
+
+### Default flow estimate
 
 **Estimated DHW charging** is a derived reading for Galevo plants with an EM20 energy manager,
 which report no direct hot-water charging state. It is disabled by default while its accuracy

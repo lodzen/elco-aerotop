@@ -29,6 +29,7 @@ from .const import (
     CONF_BASE_URL,
     CONF_GATEWAY_ID,
     CONF_SCAN_INTERVAL,
+    CONF_TANK_CHARGING,
     CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_BASE_URL,
     DEFAULT_SCAN_INTERVAL,
@@ -338,15 +339,27 @@ class ElcoAerotopOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            # Keep the trial preference if the device was offline during setup
+            # and its capability-dependent switch was temporarily hidden.
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, **user_input}
+            )
         current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        data = getattr(coordinator, "data", None)
+        schema = {
+            vol.Optional(CONF_SCAN_INTERVAL, default=current): vol.All(
+                vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
+            )
+        }
+        if (
+            data is not None
+            and data.discovery.system_type == SYSTEM_TYPE_GALEVO
+            and data.discovery.features.get("hasEm20") is True
+        ):
+            enabled = self.config_entry.options.get(CONF_TANK_CHARGING, False)
+            schema[vol.Optional(CONF_TANK_CHARGING, default=enabled)] = bool
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(  # ty: ignore[invalid-argument-type] HA still accepts voluptuous schemas at runtime
-                {
-                    vol.Optional(CONF_SCAN_INTERVAL, default=current): vol.All(
-                        vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
-                    )
-                }
-            ),
+            data_schema=vol.Schema(schema),  # ty: ignore[invalid-argument-type]
         )
