@@ -186,6 +186,7 @@ const OPTIONS = Object.freeze({
   layout: "full", palette: "original", density: "standard", pump_symbol:"fan", show_outdoor: true,
   show_updated: false, show_refresh: false, show_enlarge: true,
   show_targets: true, show_delta: true, show_maintenance: true, animate: true, show_route: true,
+  dhw_priority: false,
 });
 // Keep catalogs together in the single dashboard resource served by Home Assistant.
 const CARD_MESSAGES = {
@@ -240,6 +241,7 @@ const CARD_MESSAGES = {
     close: "Close",
     animate: "Enable animations",
     show_route: "Show expected water path",
+    dhw_priority: "Prefer tank path on overlap (DHW-priority hydraulics)",
     hp: "Heat pump",
     hc: "Heating circuit",
     dhw: "Hot water",
@@ -356,6 +358,7 @@ const CARD_MESSAGES = {
     close: "Schließen",
     animate: "Animationen aktivieren",
     show_route: "Erwarteten Wasserweg anzeigen",
+    dhw_priority: "Tankweg bei Überschneidung bevorzugen (Warmwasser-Vorrang)",
     hp: "Wärmepumpe",
     hc: "Heizkreis",
     dhw: "Warmwasser",
@@ -472,6 +475,7 @@ const CARD_MESSAGES = {
     close: "Fermer",
     animate: "Activer les animations",
     show_route: "Afficher le trajet prévu de l’eau",
+    dhw_priority: "Préférer le trajet du ballon en cas de chevauchement (priorité ECS)",
     hp: "Pompe à chaleur",
     hc: "Chauffage",
     dhw: "Eau chaude",
@@ -780,6 +784,16 @@ function operation(hass, sources, config, now) {
   if (!stop && !special && safeController && running===true && config.show_route!==false) {
     if (heat===true && q3===false && config.layout!=="justTank") route="heat";
     if (heat===false && q3===true && config.layout!=="justHeat") route="tank";
+    // Opt-in for confirmed DHW-priority hydraulics, e.g. a physical three-way
+    // valve where the heating circuit is mechanically disconnected while the
+    // tank charges: when the zone's heating report overlaps the charging
+    // *estimate*, the estimate wins. The preference never applies to a
+    // measured Q3 output — direct evidence needs no priority inference — and
+    // every gate above (offline, stale, fault, defrost, cooling, opaque
+    // controller, pump not running) has already rejected the route here, so
+    // the arrows simply stay hidden through those episodes.
+    if (route==="none" && config.dhw_priority===true && heat===true && q3===true &&
+        usesChargingEstimate(hass,sources.q3) && config.layout!=="justHeat") route="tank";
   }
   return {raw,stop,special,running,heat,request,q3,route,directOn,conflict};
 }
@@ -1204,7 +1218,7 @@ class ElcoHeatPumpEditor extends DeviceView {
         ...equipment,options("layout",["full","justHeat","justTank"]),
         panel("appearance","mdi:palette-outline",[
           options("palette",["original","automatic","light","dark"]),options("density",["standard","compact"]),
-          options("pump_symbol",["fan","clean_horizon"]),...switches(["show_route","animate"])
+          options("pump_symbol",["fan","clean_horizon"]),...switches(["show_route","animate","dhw_priority"])
         ]),
         panel("headerControls","mdi:tune",switches(["show_outdoor","show_updated","show_refresh","show_enlarge"])),
         panel("visibleReadings","mdi:thermometer",switches(["show_targets","show_delta","show_maintenance"])),

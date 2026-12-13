@@ -114,6 +114,44 @@ test("single heating or tank route, simultaneous outputs, Q3 alone and idle heat
   hass.states["sensor.q3"].state="off";hass.states["sensor.heat"].state="on";
   assert.equal(read().heat,true);assert.equal(read().running,false);
 });
+test("opted-in DHW priority prefers the estimated tank route only on a valid overlap",()=>{
+  const {hass,sources,read}=fixture();
+  sources.q3.estimated=true;
+  hass.states["sensor.q3"].state="on";
+  // The default stays conservative: heating and the estimate overlapping is
+  // ambiguous without the opt-in, on every hydraulic layout.
+  assert.equal(read().route,"none");
+  // Opted in, the estimate wins the overlap because a DHW-priority valve
+  // mechanically disconnects the heating circuit while the tank charges.
+  assert.equal(read({dhw_priority:true}).route,"tank");
+  assert.equal(read({dhw_priority:true,layout:"justHeat"}).route,"none");
+  assert.equal(read({dhw_priority:true,layout:"justTank"}).route,"tank");
+  // A measured Q3 output never yields to the preference: direct evidence
+  // needs no inference, so the overlap stays conservative even when opted in.
+  delete sources.q3.estimated;
+  assert.equal(read({dhw_priority:true}).route,"none");
+  sources.q3.estimated=true;
+  // The operating gates keep rejecting the route through every special and
+  // degraded state: the arrows hide during defrost — even while the estimate
+  // stays on — and for cooling, fault, opaque controller, a stopped pump,
+  // offline, stale and unavailable input likewise.
+  for(const code of ["Defrost","Cooling","Störung","unavailable","123"]){
+    hass.states["sensor.controller"].state=code;
+    assert.equal(read({dhw_priority:true}).route,"none");
+  }
+  hass.states["sensor.controller"].state="Compressor 1 on";
+  hass.states["sensor.q3"].state="unavailable";assert.equal(read({dhw_priority:true}).route,"none");
+  hass.states["sensor.q3"].state="on";
+  hass.states["sensor.run"].state="off";assert.equal(read({dhw_priority:true}).route,"none");
+  hass.states["sensor.run"].state="on";hass.states["sensor.online"].state="off";
+  assert.equal(read({dhw_priority:true}).route,"none");
+  hass.states["sensor.online"].state="on";
+  assert.equal(read({dhw_priority:true,show_route:false}).route,"none");
+  // Complementary signals keep their long-standing meaning with the option on.
+  hass.states["sensor.q3"].state="off";assert.equal(read({dhw_priority:true}).route,"heat");
+  hass.states["sensor.heat"].state="off";hass.states["sensor.q3"].state="on";
+  assert.equal(read({dhw_priority:true}).route,"tank");
+});
 test("conflicting, missing, opaque, special and stale signals stay conservative",()=>{
   const {hass,sources,read}=fixture();
   hass.states["sensor.run"].state="off";assert.equal(read().conflict,true);
@@ -336,7 +374,7 @@ test("native editor groups every display option once and preserves existing sett
   const groups=schema.slice(3);
   assert.ok(groups.every(panel=>panel.type==="expandable" && panel.flatten));
   const names=panel=>Array.from(panel.schema,f=>f.name);
-  assert.deepEqual(names(groups[0]),["palette","density","pump_symbol","show_route","animate"]);
+  assert.deepEqual(names(groups[0]),["palette","density","pump_symbol","show_route","animate","dhw_priority"]);
   assert.deepEqual(names(groups[1]),["show_outdoor","show_updated","show_refresh","show_enlarge"]);
   assert.deepEqual(names(groups[2]),["show_targets","show_delta","show_maintenance"]);
   assert.ok([...groups[0].schema.slice(3),...groups[1].schema,...groups[2].schema].every(f=>f.selector.boolean));
