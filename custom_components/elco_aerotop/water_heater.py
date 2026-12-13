@@ -18,7 +18,6 @@ from homeassistant.util import dt as dt_util
 from .capabilities import supports_native_water_heater
 from .const import DOMAIN, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .control_mapping import (
-    DHW_MODE_ON,
     DHW_MODE_PERFORMANCE,
     dhw_mode_for_operation,
     dhw_operation,
@@ -65,17 +64,21 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         operations = self.operation_list
         target_ready = scheduled_ready
         if self._galevo:
-            target_ready = plant.galevo_dhw_temperature_write_error(comfort=True) is None
-            if not target_ready and not plant.dhw_target_temperature.read_only:
-                # A combined command can switch to a mode with a usable setpoint.
-                target_ready = any(
-                    operation in operations
-                    and plant.galevo_dhw_temperature_write_error(comfort=True, mode=mode) is None
-                    for operation, mode in (
-                        (STATE_HEAT_PUMP, DHW_MODE_ON),
-                        ("performance", DHW_MODE_PERFORMANCE),
-                    )
+            # The feature reflects the setpoint the control would write right
+            # now: a read-only economy target is not editable in its window
+            # just because comfort is writable, and a writable economy target
+            # is not hidden because comfort is locked. A combined mode change
+            # cannot rescue writability — mode and target are only ever
+            # written separately.
+            route = active_dhw_write_setpoint(self.coordinator.data, dt_util.now())
+            if route == DHW_SETPOINT_REDUCED:
+                target_ready = (
+                    plant.galevo_dhw_temperature_write_error(comfort=False, reduced=True) is None
                 )
+            elif route is not None:
+                target_ready = plant.galevo_dhw_temperature_write_error(comfort=True) is None
+            else:
+                target_ready = False
         if target_ready:
             features |= WaterHeaterEntityFeature.TARGET_TEMPERATURE
         if operations:
@@ -134,14 +137,37 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
             return plant.dhw_reduced_temperature
         return plant.dhw_target_temperature
 
+    def _companion_limit(self) -> tuple[float | None, float | None]:
+        """Return the floor and cap the partner setpoint imposes on edits.
+
+        The comfort/reduced pair is validated together before any write: a
+        reduced edit can never exceed the current comfort value and a comfort
+        edit can never drop below the current reduced value. Offering those
+        values in the UI would invite edits the validation then rejects. The
+        always-active setpoint is a single value without a partner, so modes
+        without a schedule impose no companion limit.
+        """
+        plant = self.coordinator.data.plant
+        if not self._galevo or plant.dhw_mode.value == DHW_MODE_PERFORMANCE:
+            return None, None
+        if active_dhw_write_setpoint(self.coordinator.data, dt_util.now()) == DHW_SETPOINT_REDUCED:
+            return None, plant.dhw_comfort_temperature.value
+        return plant.dhw_reduced_temperature.value, None
+
     @property
     def min_temp(self) -> float:
         minimum = self._displayed_setpoint().minimum
+        floor, _ = self._companion_limit()
+        if floor is not None:
+            minimum = floor if minimum is None else max(minimum, floor)
         return minimum if minimum is not None else 5.0
 
     @property
     def max_temp(self) -> float:
         maximum = self._displayed_setpoint().maximum
+        _, cap = self._companion_limit()
+        if cap is not None:
+            maximum = cap if maximum is None else min(maximum, cap)
         return maximum if maximum is not None else 65.0
 
     @property
@@ -160,13 +186,17 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         has to reach the setpoint behind that display: an economy-window edit
         goes to the reduced setpoint and leaves the next comfort period
         untouched, a comfort-window or boost edit goes to the comfort
-        setpoint. The routing is evaluated at write time, not from whatever
-        period the display happened to show when it was opened. A combined
-        mode change keeps writing comfort, since the target mode's schedule
-        state cannot be known before the mode applies. Time Based mode with
-        an undecidable period rejects the edit: guessing a setpoint there
-        could silently retarget the wrong period. Non-Galevo plants always
-        write comfort.
+        setpoint. A supplied operation mode matching the current one is a
+        plain temperature edit; a genuine mode change combined with a
+        temperature is rejected on Galevo, because the target mode's schedule
+        state cannot be known before the mode applies — the caller applies
+        the mode first and then edits the target against the settled display.
+        The routing itself is re-evaluated by the coordinator under the
+        gateway lock against the fresh read, so a boundary crossing in
+        flight cannot redirect the edit either. Time Based mode with an
+        undecidable period rejects the edit: guessing a setpoint there could
+        silently retarget the wrong period. Non-Galevo plants always write
+        comfort and still allow combined mode changes.
         """
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
@@ -178,16 +208,24 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
                 mode = self._mode_for_operation(str(operation))
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
+            current = self.coordinator.data.plant.dhw_mode.value
+            if current is not None and mode == current:
+                # Reiterating the active mode is a plain temperature edit and
+                # must not bypass the schedule-aware routing.
+                mode = None
+            elif self._galevo:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="target_combined_mode_change"
+                )
         if mode is None and self._galevo:
             setpoint = active_dhw_write_setpoint(self.coordinator.data, dt_util.now())
             if setpoint is None:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="target_period_unknown"
                 )
-            if setpoint == DHW_SETPOINT_REDUCED:
-                await self.coordinator.async_set_dhw(reduced=float(temperature))
-            else:
-                await self.coordinator.async_set_dhw(comfort=float(temperature))
+            await self.coordinator.async_set_galevo_dhw_routed_target(
+                float(temperature), expected_setpoint=setpoint
+            )
             return
         await self.coordinator.async_set_dhw(comfort=float(temperature), mode=mode)
 

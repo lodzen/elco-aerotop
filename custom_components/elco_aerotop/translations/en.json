@@ -8,7 +8,9 @@
   },
   "exceptions": {
     "target_required": { "message": "A target temperature is required" },
-    "target_period_unknown": { "message": "The current program period is unknown, so the target cannot be routed to a setpoint" },
+    "target_period_unknown": { "message": "The current program period is unknown, so the target cannot be routed to a setpoint — refresh and retry once the period is known" },
+    "target_period_changed": { "message": "The hot-water program period changed while the command was sent; nothing was written — the display has been refreshed, please retry" },
+    "target_combined_mode_change": { "message": "Change the operating mode and the target temperature separately: apply the mode change first, then set the temperature" },
     "season_unavailable": { "message": "Remocon did not report the current plant season" },
     "select_direct_mode": { "message": "Select Comfort or Reduced before editing the thermostat" },
     "off_season_target": { "message": "Off-season writes can change the active Galevo target" },

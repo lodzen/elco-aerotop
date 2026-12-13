@@ -8,7 +8,9 @@
   },
   "exceptions": {
     "target_required": { "message": "Une température de consigne est requise" },
-    "target_period_unknown": { "message": "La période programmée actuelle est inconnue, la consigne ne peut pas être rattachée à une valeur de consigne" },
+    "target_period_unknown": { "message": "La période programmée actuelle est inconnue, la consigne ne peut pas être rattachée à une valeur de consigne — actualisez puis réessayez une fois la période connue" },
+    "target_period_changed": { "message": "La période programmée de l’eau chaude a changé pendant l’envoi de la commande ; rien n’a été écrit — l’affichage a été actualisé, veuillez réessayer" },
+    "target_combined_mode_change": { "message": "Modifiez le mode de fonctionnement et la température de consigne séparément : appliquez d’abord le mode, puis réglez la température" },
     "season_unavailable": { "message": "Remocon n’a pas indiqué la saison de fonctionnement de l’installation" },
     "select_direct_mode": { "message": "Sélectionnez Confort ou Réduit avant de modifier le thermostat" },
     "off_season_target": { "message": "Une modification hors saison peut changer la consigne Galevo active" },

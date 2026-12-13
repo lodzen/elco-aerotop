@@ -52,7 +52,12 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .galevo import next_time_program_transition
+from .galevo import (
+    DHW_SETPOINT_COMFORT,
+    DHW_SETPOINT_REDUCED,
+    active_dhw_write_setpoint,
+    next_time_program_transition,
+)
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -1173,7 +1178,14 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             raise ElcoResponseError("Remocon requested a polling delay", retry_after=remaining)
 
     async def _async_fresh_data(self, zone_numbers: list[int] | None = None) -> ElcoData:
-        """Read uncached state for the requested zones."""
+        """Read uncached state for the requested zones.
+
+        Galevo reads carry the cached weekly programs over: schedules are
+        quasi-static between discovery refreshes, but the command path
+        evaluates schedule-aware decisions — the hot-water target routing —
+        against this fresh read, so it must see the latest valid program
+        rather than an empty table.
+        """
         self._check_command_allowed()
         if self._zone_numbers is None:
             self._zone_numbers = await self.api.async_get_zone_numbers()
@@ -1184,10 +1196,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 requested_zones,
                 culture=self._culture,
             )
+            schedules = data.discovery.schedules
+            if not schedules and self.data is not None:
+                schedules = self.data.discovery.schedules
             return replace(
                 data,
                 discovery=replace(
-                    data.discovery, system_items=system_items, system_type=SYSTEM_TYPE_GALEVO
+                    data.discovery,
+                    system_items=system_items,
+                    system_type=SYSTEM_TYPE_GALEVO,
+                    schedules=schedules,
                 ),
             )
         return await self.api.async_get_data(requested_zones, use_cache=False)
@@ -1648,6 +1666,59 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     f"unconfirmed: {err}"
                 ) from err
             raise
+
+    async def async_set_galevo_dhw_routed_target(
+        self, temperature: float, *, expected_setpoint: str
+    ) -> None:
+        """Write a target temperature to the setpoint the display routes it to.
+
+        The entity resolves the routing from its displayed state, but the
+        decision is re-evaluated here under the gateway lock against the fresh
+        read: a program boundary, a boost toggle or a mode change between the
+        display and the command must not silently send the edit to a different
+        setpoint than the one the user saw. When the fresh routing disagrees
+        with the displayed one — or cannot be decided at all — nothing is
+        written, the display is refreshed from the fresh read and the user is
+        asked to retry against it.
+        """
+        if not GALEVO_WRITES_ENABLED:
+            raise HomeAssistantError("Galevo hot-water writes are disabled")
+        expected: tuple[float, float | None] | None = None
+
+        async def write(data: ElcoData) -> None:
+            nonlocal expected
+            route = active_dhw_write_setpoint(data, dt_util.now())
+            if route is None:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="target_period_unknown"
+                )
+            if route != expected_setpoint:
+                # Publish the fresh read so the retried edit sees the period
+                # that is actually active before any write reaches the gateway.
+                self._publish_galevo_snapshot(data)
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="target_period_changed"
+                )
+            plant = data.plant
+            comfort = temperature if route == DHW_SETPOINT_COMFORT else None
+            reduced = temperature if route == DHW_SETPOINT_REDUCED else None
+            _, expected = plant.galevo_dhw_temperature_change(comfort, reduced)
+            await self.api.async_set_galevo_dhw_settings(
+                plant, comfort=comfort, reduced=reduced, mode=None
+            )
+
+        def matches(data: ElcoData) -> bool:
+            if expected is None:
+                return True
+            plant = data.plant
+            if expected[1] is None:
+                return plant.dhw_always_temperature.value == expected[0]
+            return (
+                plant.dhw_comfort_temperature.value,
+                plant.dhw_reduced_temperature.value,
+            ) == expected
+
+        await self._async_galevo_command("Domestic hot water change", write, matches)
 
     async def _async_galevo_write_and_read(
         self,

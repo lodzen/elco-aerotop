@@ -8,7 +8,9 @@
   },
   "exceptions": {
     "target_required": { "message": "Eine Solltemperatur ist erforderlich" },
-    "target_period_unknown": { "message": "Die aktuelle Programmperiode ist unbekannt, die Solltemperatur kann keinem Sollwert zugeordnet werden" },
+    "target_period_unknown": { "message": "Die aktuelle Programmperiode ist unbekannt, die Solltemperatur kann keinem Sollwert zugeordnet werden — bitte aktualisieren und erneut versuchen, sobald die Periode bekannt ist" },
+    "target_period_changed": { "message": "Die Warmwasser-Programmperiode hat sich während des Schreibens geändert; es wurde nichts geschrieben — die Anzeige wurde aktualisiert, bitte erneut versuchen" },
+    "target_combined_mode_change": { "message": "Betriebsmodus und Solltemperatur getrennt ändern: zuerst den Modus anwenden, dann die Temperatur setzen" },
     "season_unavailable": { "message": "Remocon hat die aktuelle Betriebsjahreszeit nicht gemeldet" },
     "select_direct_mode": { "message": "Wähle Komfort oder Reduziert, bevor du den Thermostat änderst" },
     "off_season_target": { "message": "Eine Änderung außerhalb der Saison kann den aktiven Galevo-Sollwert ändern" },
