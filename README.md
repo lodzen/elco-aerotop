@@ -144,12 +144,6 @@ supported periods, and availability. See [BSB generator counters and metering](d
 for the optional cumulative readings. On BSB heat pumps the integration can recover individual readings when the combined energy request returns HTTP 500.
 It also pauses repeatedly failing optional requests without changing the configured poll interval.
 
-For a separate electricity meter, select the existing Home Assistant sensors under
-[External electricity meter](docs/flow-card.md#external-electricity-meter) in the Flow card editor.
-Each selected reading appears in the heat pump panel above ΔT and maintenance.
-Without a meter selection the layout stays the same.
-The card uses existing entities and leaves Energy statistics unchanged.
-
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a
 value. This includes gateway online state, overall plant status, appliance model and serial,
 plant name and location, gateway serial, and gateway version. BSB also exposes plant owner and

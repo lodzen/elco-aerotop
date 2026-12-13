@@ -2,6 +2,16 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b5
+
+The Flow card removes the external power and electricity counter rows and their editor settings. Independent meter readings and Remocon updates can represent different moments in a heating cycle. The heat pump panel keeps its temperature difference and maintenance rows.
+
+**Upgrading from b2–b4**
+
+If you assigned an external meter, clear both selections before upgrading or remove `meterPower` and `meterEnergy` from the card’s `entities` mapping in YAML. The card rejects those keys in this build. The meter sensors, their history and Home Assistant Energy statistics are unaffected.
+
+This beta keeps the Galevo hot-water target, optional priority arrows and BSB API recovery. Polling, controller writes and charging detection are unchanged.
+
 ## 0.5.16b4
 
 - Show the current Galevo hot-water target on the Flow card. A read-only sensor follows the weekly comfort and economy periods locally, even when the period sensor is disabled. The water-heater control still edits comfort in Time Based mode.

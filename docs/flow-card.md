@@ -15,36 +15,6 @@ On BSB gateways the card uses the numeric controller status (line 8006) to recog
 
 To contribute a language, add a file beside `translations/en.json` in the integration and a matching entry in `CARD_MESSAGES` in the bundled card. Use the English keys and preserve placeholders such as `{zone}`. The catalog tests check new languages automatically.
 
-## External electricity meter
-
-In the card editor, expand **External electricity meter**. Choose **Electrical power**
-for a power sensor (W, kW or MW), **Meter reading** for an electricity counter
-(Wh, kWh, MWh or GWh), or both. Use a meter dedicated to the heat pump and check
-whether it includes the backup heater. Select the original counter for a lifetime total.
-A daily counter keeps its normal reset schedule.
-
-Each selected sensor adds one row inside **Heat pump**, above ΔT and maintenance.
-Select the value to open the source entity. Existing selections from the earlier
-beta carry over. Clear either field to remove its row, or both to restore the
-original layout. Changing the ELCO device clears both selections.
-
-When three or four detail rows are visible, the symbol and temperatures move up
-to make room. The panel and symbol keep their size. A configured reading stays
-in place and shows as unavailable if the sensor is missing, restored, disconnected,
-invalid or negative. Zero is a valid reading. The source integration controls
-update frequency. The ELCO refresh button and last update time apply only to Remocon.
-
-The card uses existing Home Assistant states directly. It creates no copies of the
-entities or statistics and sends no meter information to Remocon. Power does not
-control the diagram, charging detection or efficiency calculations.
-
-```yaml
-type: custom:elco-heat-pump-card
-entities:
-  meterPower: sensor.heat_pump_power
-  meterEnergy: sensor.heat_pump_electricity
-```
-
 ## Read the Flow card
 
 ![Compressor on, colored supply and return pipes to the house, and a gray hot-water coil with Q3 off](images/elco-flow-card.png)
