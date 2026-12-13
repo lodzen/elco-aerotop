@@ -8,6 +8,7 @@
   },
   "exceptions": {
     "target_required": { "message": "A target temperature is required" },
+    "target_period_unknown": { "message": "The current program period is unknown, so the target cannot be routed to a setpoint" },
     "season_unavailable": { "message": "Remocon did not report the current plant season" },
     "select_direct_mode": { "message": "Select Comfort or Reduced before editing the thermostat" },
     "off_season_target": { "message": "Off-season writes can change the active Galevo target" },
@@ -174,6 +175,7 @@
       "dhw_current_temperature": { "name": "Domestic hot water temperature" },
       "dhw_operation": { "name": "Domestic hot water operation" },
       "dhw_target_temperature": { "name": "Domestic hot water target temperature" },
+      "dhw_effective_target_temperature": { "name": "Domestic hot water effective target temperature" },
       "energy_cooling_last_12_complete_months": { "name": "Cooling energy last 12 complete months" },
       "energy_cooling_last_24_hours": { "name": "Cooling energy last 24 hours" },
       "energy_cooling_last_7_days": { "name": "Cooling energy last 7 days" },

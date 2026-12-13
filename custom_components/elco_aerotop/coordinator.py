@@ -14,7 +14,9 @@ from zoneinfo import ZoneInfo
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     ElcoApiClient,
@@ -50,6 +52,7 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
+from .galevo import next_time_program_transition
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -150,6 +153,53 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._gateway_retry_not_before = 0.0
         self.last_successful_update: datetime | None = None
         self._successful_update_listeners: set[Callable[[], None]] = set()
+        self._dhw_transition_unsub: Callable[[], None] | None = None
+        entry.async_on_unload(self._cancel_dhw_transition_timer)
+
+    def _cancel_dhw_transition_timer(self) -> None:
+        """Drop the pending weekly-program boundary wakeup, if any."""
+        if self._dhw_transition_unsub is not None:
+            self._dhw_transition_unsub()
+            self._dhw_transition_unsub = None
+
+    def _rearm_dhw_transition_timer(self) -> None:
+        """Wake listeners exactly at the next DHW program boundary.
+
+        The cached weekly program is static between discovery refreshes, so
+        the comfort/reduced flip is computable without gateway traffic.
+        Schedule-aware consumers — the effective target display and the
+        charging evaluation — must not wait for the next poll to notice the
+        boundary: a water heater showing the reduced 40 °C target has to
+        become the 53 °C comfort target in the minute the window opens. The
+        timer lives in the coordinator rather than in any one entity so it
+        keeps working when individual entities are disabled, and a revised
+        program re-arms it through the regular publish paths.
+        """
+        self._cancel_dhw_transition_timer()
+        data = self.data
+        if self.unloading or data is None:
+            return
+        transition = next_time_program_transition(data.discovery.schedules, "Dhw", dt_util.now())
+        if transition is None:
+            return
+        self._dhw_transition_unsub = async_track_point_in_time(
+            self.hass, self._dhw_transition_reached, transition
+        )
+
+    @callback
+    def _dhw_transition_reached(self, _now: datetime) -> None:
+        """Republish the unchanged snapshot so time-derived state re-evaluates."""
+        self._dhw_transition_unsub = None
+        if self.unloading:
+            return
+        self.async_update_listeners()
+        self._rearm_dhw_transition_timer()
+
+    @callback
+    def async_set_updated_data(self, data: ElcoData) -> None:
+        """Publish and re-arm the program-boundary wakeup for the fresh snapshot."""
+        super().async_set_updated_data(data)
+        self._rearm_dhw_transition_timer()
 
     @callback
     def async_add_successful_update_listener(
@@ -783,6 +833,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         )
         self.data = replace(current, discovery=discovery)
         self.async_update_listeners()
+        # Deferred discovery is where the weekly programs arrive: the boundary
+        # wakeup can only arm once they exist, and a revised program invalidates
+        # the previously computed instant.
+        self._rearm_dhw_transition_timer()
 
     def start_deferred_discovery(self, *, refresh_core: bool = False) -> None:
         """Start one managed background discovery task if none is running."""

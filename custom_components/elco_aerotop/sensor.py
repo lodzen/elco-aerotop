@@ -17,10 +17,9 @@ from homeassistant.const import (
     UnitOfTime,
     UnitOfVolumeFlowRate,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_cooling, supports_room_sensor
@@ -42,11 +41,11 @@ from .galevo import (
     EM20_BACKUP_HEAT_STATES,
     EM20_MODE_STATES,
     dhw_scheduled_period,
+    effective_dhw_target_temperature,
     em20_enum_state,
     em20_flow_temperature,
     em20_item_number,
     menu_item_number,
-    next_time_program_transition,
     system_item_number,
 )
 from .models import (
@@ -311,9 +310,11 @@ class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
     """Weekly-program hot-water period, flipping locally at window boundaries.
 
     The cached weekly program is static between discovery refreshes, so the
-    period at any moment is computable without gateway traffic: a point-in-time
-    tracker re-writes the state exactly at the next slice start, and a revised
-    program re-arms the tracker through the regular coordinator update.
+    period at any moment is computable without gateway traffic. The boundary
+    wakeup itself lives in the coordinator: one shared point-in-time tracker
+    republishes the unchanged snapshot exactly at the next slice start, so
+    every schedule-aware consumer flips together — and the handling keeps
+    working when this entity is disabled.
     """
 
     _attr_device_class = SensorDeviceClass.ENUM
@@ -321,7 +322,6 @@ class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
 
     def __init__(self, coordinator: ElcoDataUpdateCoordinator) -> None:
         super().__init__(coordinator, "dhw_scheduled_period")
-        self._unsub_transition: Callable[[], None] | None = None
 
     @property
     def native_value(self) -> str | None:
@@ -334,43 +334,6 @@ class ElcoDhwScheduleSensor(ElcoAerotopEntity, SensorEntity):
     @property
     def available(self) -> bool:
         return super().available and self.native_value is not None
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self._arm_transition()
-
-    async def async_will_remove_from_hass(self) -> None:
-        self._cancel_transition()
-        await super().async_will_remove_from_hass()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        super()._handle_coordinator_update()
-        self._arm_transition()
-
-    def _cancel_transition(self) -> None:
-        if self._unsub_transition is not None:
-            self._unsub_transition()
-            self._unsub_transition = None
-
-    def _arm_transition(self) -> None:
-        self._cancel_transition()
-        data = self.coordinator.data
-        if data is None:
-            return
-        moment = dt_util.now()
-        transition = next_time_program_transition(data.discovery.schedules, "Dhw", moment)
-        if transition is None:
-            return
-        self._unsub_transition = async_track_point_in_time(
-            self.hass, self._transition_reached, transition
-        )
-
-    @callback
-    def _transition_reached(self, _now: datetime) -> None:
-        self._unsub_transition = None
-        self.async_write_ha_state()
-        self._arm_transition()
 
 
 def _bsb_value(data: ElcoData, address: str) -> Any:
@@ -965,6 +928,27 @@ def _create_entities(
                     temperature=True,
                 )
             )
+        # The schedule-aware counterpart of the static target above: the
+        # setpoint the controller actually heats toward at this moment, for
+        # consumers like the Flow card that care about the charging truth
+        # rather than the writable comfort value. Existence follows the same
+        # static capability as the scheduled-period entity, never the current
+        # evaluation — an undecidable period must yield an unavailable entity
+        # that recovers when a valid program revision arrives.
+        if data.discovery.system_type == SYSTEM_TYPE_GALEVO:
+            effective_target = ElcoSensor(
+                coordinator,
+                "dhw_effective_target_temperature",
+                lambda state: effective_dhw_target_temperature(state, dt_util.now()),
+                temperature=True,
+                available_fn=lambda state: (
+                    effective_dhw_target_temperature(state, dt_util.now()) is not None
+                ),
+            )
+            if (
+                _has_system_item(data, "DhwMode") and "Dhw" in data.discovery.schedules
+            ) or effective_target.has_registry_entry("sensor"):
+                entities.append(effective_target)
         # Existence follows static capability — the mode item and a fetched
         # program response — never the current evaluation: an unusable or
         # degraded program must yield an unavailable entity that can recover

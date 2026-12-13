@@ -8,6 +8,7 @@
   },
   "exceptions": {
     "target_required": { "message": "Eine Solltemperatur ist erforderlich" },
+    "target_period_unknown": { "message": "Die aktuelle Programmperiode ist unbekannt, die Solltemperatur kann keinem Sollwert zugeordnet werden" },
     "season_unavailable": { "message": "Remocon hat die aktuelle Betriebsjahreszeit nicht gemeldet" },
     "select_direct_mode": { "message": "Wähle Komfort oder Reduziert, bevor du den Thermostat änderst" },
     "off_season_target": { "message": "Eine Änderung außerhalb der Saison kann den aktiven Galevo-Sollwert ändern" },
@@ -174,6 +175,7 @@
       "dhw_current_temperature": { "name": "Warmwassertemperatur" },
       "dhw_operation": { "name": "Warmwasserbetrieb" },
       "dhw_target_temperature": { "name": "Warmwasser-Solltemperatur" },
+      "dhw_effective_target_temperature": { "name": "Warmwasser-Solltemperatur (effektiv)" },
       "energy_cooling_last_12_complete_months": { "name": "Energieverbrauch für Kühlung (letzte 12 vollständige Monate)" },
       "energy_cooling_last_24_hours": { "name": "Energieverbrauch für Kühlung (letzte 24 Stunden)" },
       "energy_cooling_last_7_days": { "name": "Energieverbrauch für Kühlung (letzte 7 Tage)" },

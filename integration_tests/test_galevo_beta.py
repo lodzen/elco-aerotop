@@ -701,9 +701,160 @@ async def test_water_heater_target_follows_time_program(hass, galevo_fixture, fr
     assert hass.states.get(heater).attributes["temperature"] == 48
 
 
-@pytest.mark.parametrize("missing", ["target", "options"])
-async def test_native_controls_recover_from_partial_discovery(hass, galevo_fixture, missing):
+@pytest.mark.freeze_time("2026-12-07T04:00:00Z", real_asyncio=True)
+async def test_effective_target_flips_at_window_boundary_without_polling(
+    hass, galevo_fixture, freezer
+):
     api, entry, items = galevo_fixture
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
+    items.update(_scheduled_dhw_items())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    registry = er.async_get(hass)
+    heater = registry.async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+    effective = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{GATEWAY_ID}_dhw_effective_target_temperature"
+    )
+    assert effective is not None
+
+    # Monday 05:00 Berlin is inside the reduced window: both the writable
+    # control and the read-only sensor already read the economy setpoint.
+    assert hass.states.get(heater).attributes["temperature"] == 40
+    assert float(hass.states.get(effective).state) == 40
+    api.async_get_galevo_data.reset_mock()
+    api.async_get_galevo_time_prog.reset_mock()
+
+    # Crossing the 05:45 comfort start flips both at the boundary minute
+    # itself — between two polls and without any gateway traffic.
+    freezer.move_to("2026-12-07T04:46:00Z")  # 05:46 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(heater).attributes["temperature"] == 53
+    assert float(hass.states.get(effective).state) == 53
+    assert not api.async_get_galevo_data.called
+    assert not api.async_get_galevo_time_prog.called
+
+    # The re-armed wakeup flips both back when the comfort window ends at 19:00.
+    freezer.move_to("2026-12-07T18:01:00Z")  # 19:01 Berlin
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(heater).attributes["temperature"] == 40
+    assert float(hass.states.get(effective).state) == 40
+
+
+@pytest.mark.freeze_time("2026-12-07T18:30:00Z", real_asyncio=True)
+async def test_water_heater_edit_in_reduced_period_writes_the_reduced_setpoint(
+    hass, galevo_fixture, freezer
+):
+    api, entry, items = galevo_fixture
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
+    items.update(_scheduled_dhw_items())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    heater = er.async_get(hass).async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+
+    def write(plant, *, comfort, reduced, mode):
+        if reduced is not None:
+            items["DhwTimeProgEconomyTemp:0"]["value"] = reduced
+
+    api.async_set_galevo_dhw_settings.side_effect = write
+
+    # Monday 19:30 Berlin is past the comfort window end: the control displays
+    # the 40 °C economy target, and the edit belonging to that display must
+    # reach the economy setpoint — never the next comfort period.
+    assert hass.states.get(heater).attributes["temperature"] == 40
+
+    await hass.services.async_call(
+        "water_heater",
+        "set_temperature",
+        {"entity_id": heater, "temperature": 41},
+        blocking=True,
+    )
+    writes = api.async_set_galevo_dhw_settings.await_args_list
+    assert writes and all(call.kwargs["comfort"] is None for call in writes)
+    assert writes[0].kwargs["reduced"] == 41
+    assert items["DhwTimeProgComfortTemp:0"]["value"] == 53
+
+    # The comfort floor still applies to economy edits: a reduced setpoint
+    # above the comfort setpoint is rejected before any gateway write.
+    api.async_set_galevo_dhw_settings.reset_mock()
+    with pytest.raises(HomeAssistantError, match="cannot be below reduced|comfort"):
+        await hass.services.async_call(
+            "water_heater",
+            "set_temperature",
+            {"entity_id": heater, "temperature": 54},
+            blocking=True,
+        )
+    api.async_set_galevo_dhw_settings.assert_not_awaited()
+
+    # Bounds and step belong to the displayed setpoint: the economy variable
+    # supplies the control limits inside the economy window, not the comfort
+    # variable behind the static reported target.
+    items["DhwTimeProgEconomyTemp:0"].update({"min": 30, "max": 45, "step": 1})
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    attributes = hass.states.get(heater).attributes
+    assert attributes["min_temp"] == 30
+    assert attributes["max_temp"] == 45
+
+
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+async def test_water_heater_rejects_target_edit_while_the_period_is_unknown(
+    hass, galevo_fixture, freezer
+):
+    api, entry, items = galevo_fixture
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    # Time Based mode, but the weekly program never arrives: the default
+    # fixture answers the schedule read with an empty payload.
+    items.update(_scheduled_dhw_items())
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    heater = er.async_get(hass).async_get_entity_id(
+        "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
+    )
+
+    # The control exposes the uncertainty instead of silently confirming the
+    # comfort setpoint, and the read-only sensor is unavailable likewise.
+    assert hass.states.get(heater).attributes.get("temperature") is None
+    effective = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{GATEWAY_ID}_dhw_effective_target_temperature"
+    )
+    assert hass.states.get(effective).state == "unavailable"
+
+    # With no decidable period there is no honest write routing: the edit is
+    # rejected rather than guessed into either setpoint.
+    with pytest.raises(HomeAssistantError, match="program period is unknown"):
+        await hass.services.async_call(
+            "water_heater",
+            "set_temperature",
+            {"entity_id": heater, "temperature": 52},
+            blocking=True,
+        )
+    api.async_set_galevo_dhw_settings.assert_not_awaited()
+
+
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+@pytest.mark.parametrize("missing", ["target", "options"])
+async def test_native_controls_recover_from_partial_discovery(
+    hass, galevo_fixture, missing, freezer
+):
+    api, entry, items = galevo_fixture
+    # Monday 12:00 Berlin is a comfort window: the effective target reads the
+    # comfort setpoint and edits route to it deterministically.
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
     full = _scheduled_dhw_items() | {
         "PlantMode:0": {"value": 1},
         "ZoneMode:1": {"value": 3, "options": [0, 1, 2, 3]},
@@ -1661,8 +1812,15 @@ async def test_galevo_blocks_off_season_writes_on_mirrored_gateway(
     assert items["PlantMode:0"]["value"] == plant_mode
 
 
-async def test_water_heater_rechecks_read_only_target_before_writing(hass, galevo_fixture):
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+async def test_water_heater_rechecks_read_only_target_before_writing(hass, galevo_fixture, freezer):
     api, entry, items = galevo_fixture
+    # Monday 12:00 Berlin is a comfort window: edits route to the comfort
+    # setpoint, which is what this write-path regression test exercises.
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    api.async_get_galevo_time_prog.side_effect = lambda requested: (
+        _DHW_TIME_PROGRAM if requested == "Dhw" else {}
+    )
     items.update(_scheduled_dhw_items())
     items["DhwTemp:0"] = {"value": 55}
     comfort = items["DhwTimeProgComfortTemp:0"]

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .const import SYSTEM_TYPE_GALEVO
 from .models import ElcoData, galevo_item_available, galevo_item_switch_value, parse_number
 
 # Raw Galevo eDhwMode value of the DhwMode data item: only Time Based mode
@@ -218,6 +219,30 @@ def dhw_scheduled_period(data: ElcoData, moment: datetime) -> str | None:
     return None
 
 
+def active_dhw_write_setpoint(data: ElcoData, moment: datetime) -> str | None:
+    """Return which setpoint a target edit must write at this moment.
+
+    A schedule-aware display shows the reduced setpoint through economy
+    windows, so the edit belonging to that display has to reach the reduced
+    setpoint — writing comfort there would silently retarget a different
+    period than the one the user sees. The answer is the write parameter name
+    of :meth:`ElcoDataUpdateCoordinator.async_set_dhw`: ``comfort`` or
+    ``reduced``. In Time Based mode with an unknown period there is no honest
+    answer, so the edit has to be rejected instead of guessing a setpoint.
+    Modes without a schedule write comfort, which the write path routes to
+    the always-active setpoint where applicable. The moment is the
+    plant-local evaluation time.
+    """
+    if data.discovery.system_type != SYSTEM_TYPE_GALEVO:
+        return DHW_SETPOINT_COMFORT
+    if galevo_item_switch_value(data.discovery.system_item("IsDhwBoost")) is True:
+        return DHW_SETPOINT_COMFORT
+    mode = system_item_number(data, "DhwMode")
+    if mode is not None and mode.is_integer() and int(mode) == _DHW_MODE_TIME_BASED:
+        return dhw_scheduled_period(data, moment)
+    return DHW_SETPOINT_COMFORT
+
+
 def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float | None:
     """Return the setpoint the controller currently heats the tank toward.
 
@@ -226,17 +251,27 @@ def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float 
     left to cool. The effective target is the comfort setpoint inside the
     program's comfort windows — and whenever a manual boost runs, since boost
     heats toward comfort regardless of the timetable — and the reduced
-    setpoint otherwise. Modes without a schedule and unusable programs keep
-    the static target behavior. The moment is the plant-local evaluation time.
+    setpoint otherwise. A Time Based period the cached program cannot decide
+    is reported as unknown rather than silently treating comfort as
+    confirmed: the tracking consumers in the coordinator must not arm their
+    hysteresis against a guessed setpoint. Modes without a schedule keep the
+    static target behavior — Always active heats toward its own permanent
+    setpoint — and non-Galevo plants keep their reported target. The moment
+    is the plant-local evaluation time.
     """
     plant = data.plant
+    if data.discovery.system_type != SYSTEM_TYPE_GALEVO:
+        return plant.dhw_target_temperature.value
     if galevo_item_switch_value(data.discovery.system_item("IsDhwBoost")) is True:
         return plant.dhw_comfort_temperature.value
-    period = dhw_scheduled_period(data, moment)
-    if period == DHW_SETPOINT_COMFORT:
-        return plant.dhw_comfort_temperature.value
-    if period == DHW_SETPOINT_REDUCED:
-        return plant.dhw_reduced_temperature.value
+    mode = system_item_number(data, "DhwMode")
+    if mode is not None and mode.is_integer() and int(mode) == _DHW_MODE_TIME_BASED:
+        period = dhw_scheduled_period(data, moment)
+        if period == DHW_SETPOINT_COMFORT:
+            return plant.dhw_comfort_temperature.value
+        if period == DHW_SETPOINT_REDUCED:
+            return plant.dhw_reduced_temperature.value
+        return None
     return plant.dhw_target_temperature.value
 
 

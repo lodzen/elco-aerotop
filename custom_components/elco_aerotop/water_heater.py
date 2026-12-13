@@ -26,7 +26,12 @@ from .control_mapping import (
 )
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .galevo import effective_dhw_target_temperature
+from .galevo import (
+    DHW_SETPOINT_REDUCED,
+    active_dhw_write_setpoint,
+    effective_dhw_target_temperature,
+)
+from .models import NumericVariable
 
 
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
@@ -110,19 +115,38 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         current_temperature = native_current_temperature
         target_temperature = native_target_temperature
 
+    def _displayed_setpoint(self) -> NumericVariable:
+        """Return the setpoint variable behind the displayed target.
+
+        Bounds and step must belong to the value the user sees and edits: in
+        an economy window the control displays and writes the reduced
+        setpoint, so the reduced variable supplies the limits — not the
+        comfort variable, whose bounds would silently permit edits the write
+        validation then rejects. The target property already resolves the
+        always-active variable for the modes without a schedule.
+        """
+        plant = self.coordinator.data.plant
+        if (
+            self._galevo
+            and active_dhw_write_setpoint(self.coordinator.data, dt_util.now())
+            == DHW_SETPOINT_REDUCED
+        ):
+            return plant.dhw_reduced_temperature
+        return plant.dhw_target_temperature
+
     @property
     def min_temp(self) -> float:
-        minimum = self.coordinator.data.plant.dhw_target_temperature.minimum
+        minimum = self._displayed_setpoint().minimum
         return minimum if minimum is not None else 5.0
 
     @property
     def max_temp(self) -> float:
-        maximum = self.coordinator.data.plant.dhw_target_temperature.maximum
+        maximum = self._displayed_setpoint().maximum
         return maximum if maximum is not None else 65.0
 
     @property
     def target_temperature_step(self) -> float | None:
-        return self.coordinator.data.plant.dhw_target_temperature.step or 0.5
+        return self._displayed_setpoint().step or 0.5
 
     @property
     def current_operation(self) -> str | None:
@@ -130,7 +154,20 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         return dhw_operation(self.coordinator.data.plant.dhw_mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set the DHW comfort target and optional operating mode."""
+        """Set the displayed target, routed to the setpoint the user sees.
+
+        The control displays the schedule-aware effective target, so the edit
+        has to reach the setpoint behind that display: an economy-window edit
+        goes to the reduced setpoint and leaves the next comfort period
+        untouched, a comfort-window or boost edit goes to the comfort
+        setpoint. The routing is evaluated at write time, not from whatever
+        period the display happened to show when it was opened. A combined
+        mode change keeps writing comfort, since the target mode's schedule
+        state cannot be known before the mode applies. Time Based mode with
+        an undecidable period rejects the edit: guessing a setpoint there
+        could silently retarget the wrong period. Non-Galevo plants always
+        write comfort.
+        """
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="target_required")
@@ -141,6 +178,17 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
                 mode = self._mode_for_operation(str(operation))
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
+        if mode is None and self._galevo:
+            setpoint = active_dhw_write_setpoint(self.coordinator.data, dt_util.now())
+            if setpoint is None:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="target_period_unknown"
+                )
+            if setpoint == DHW_SETPOINT_REDUCED:
+                await self.coordinator.async_set_dhw(reduced=float(temperature))
+            else:
+                await self.coordinator.async_set_dhw(comfort=float(temperature))
+            return
         await self.coordinator.async_set_dhw(comfort=float(temperature), mode=mode)
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
