@@ -164,6 +164,27 @@ limits/options, serialize commands per device, and preserve companion values req
 An ambiguous transport or server failure never causes the command to be resent; an uncached read
 reconciles the result when Remocon permits another request.
 
+### Schedule-aware hot-water target (opt-in)
+
+By default the water heater displays and edits the scheduled comfort target in Time Based
+mode, even while the weekly program is in an economy window — so an automation can still
+preset tomorrow's comfort temperature in the evening, and the separate economy number keeps
+its meaning. Enabling **Show and edit the hot-water target currently in effect** in the
+integration options changes both display and editing together: the control then shows the
+target the plant actually heats toward — the economy target inside reduced windows, the
+permanent target in Always active mode, comfort otherwise — and a temperature edit reaches
+exactly that setpoint.
+
+Edits are routed from a fresh read under the command lock, never from the displayed state:
+mode, boost and the active program period are re-evaluated while the command is serialized,
+and the weekly program itself is re-read so a program changed in Remocon since discovery
+cannot silently retarget a write. If the active target cannot be determined — unknown mode,
+illegible boost state, missing program — the edit is rejected instead of guessed, and the
+displayed target shows as unknown. Because the destination depends on the mode, combined
+mode-and-temperature changes are rejected in this mode; change them one at a time. The
+editor bounds mirror the companion constraint: reduced cannot be raised above the current
+comfort value and comfort cannot be lowered below the current reduced value.
+
 ## Advanced and compatibility controls
 
 Use the thermostat and water heater for comfort temperatures and operating modes. Standalone

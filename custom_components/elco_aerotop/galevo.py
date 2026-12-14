@@ -244,6 +244,34 @@ def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float 
     return None
 
 
+def active_dhw_target_route(data: ElcoData, moment: datetime) -> str | None:
+    """Return which underlying setpoint a Galevo plant currently heats toward.
+
+    Mirrors the effective-target resolution but names the route instead of the
+    value, so opt-in writes can reach the variable the user actually sees:
+    ``"always"`` for the permanent Always-active setpoint, ``"comfort"`` or
+    ``"reduced"`` inside Time Based mode, and ``None`` whenever the active
+    target cannot be determined honestly — an unknown mode, an illegible boost
+    state, or a missing program must never silently retarget an edit.
+    """
+    if data.discovery.system_type != SYSTEM_TYPE_GALEVO:
+        return None
+    mode = system_item_number(data, "DhwMode")
+    if mode == 2:  # Always active has a separate permanent setpoint.
+        return "always"
+    if mode != _DHW_MODE_TIME_BASED:
+        return None
+    boost = data.discovery.system_item("IsDhwBoost")
+    if boost is not None:
+        active = galevo_item_switch_value(boost)
+        raw = boost.get("value")
+        if active is None or (isinstance(raw, int | float) and raw not in (0, 1)):
+            return None
+        if active:
+            return DHW_SETPOINT_COMFORT
+    return dhw_scheduled_period(data, moment)
+
+
 EM20_MODE_STATES = {
     0: "off",
     1: "standby",

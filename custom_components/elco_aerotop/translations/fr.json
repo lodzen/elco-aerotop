@@ -8,6 +8,8 @@
   },
   "exceptions": {
     "dhw_mode_changed": { "message": "Le mode ECS a changé ou est inconnu. Vérifiez la consigne actualisée et réessayez." },
+    "dhw_combined_change": { "message": "Modifiez le mode et la température de l’eau chaude séparément" },
+    "dhw_target_unknown": { "message": "La consigne d’eau chaude active est inconnue. Vérifiez le mode et le programme horaire, puis réessayez." },
     "target_required": { "message": "Une température de consigne est requise" },
     "season_unavailable": { "message": "Remocon n’a pas indiqué la saison de fonctionnement de l’installation" },
     "select_direct_mode": { "message": "Sélectionnez Confort ou Réduit avant de modifier le thermostat" },
@@ -63,7 +65,8 @@
         "title": "Options d’ELCO Aerotop",
         "data": {
           "scan_interval": "Intervalle d’interrogation en secondes",
-          "tank_charging": "Estimer la charge ECS à partir des températures du ballon et du départ (expérimental)"
+          "tank_charging": "Estimer la charge ECS à partir des températures du ballon et du départ (expérimental)",
+          "schedule_aware_dhw": "Afficher et modifier la consigne d’eau chaude actuellement en vigueur (suit le programme horaire)"
         }
       }
     }

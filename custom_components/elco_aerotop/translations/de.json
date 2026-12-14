@@ -8,6 +8,8 @@
   },
   "exceptions": {
     "dhw_mode_changed": { "message": "Die Warmwasserbetriebsart wurde geändert oder ist unbekannt. Prüfe den aktualisierten Sollwert und versuche es erneut." },
+    "dhw_combined_change": { "message": "Ändere Betriebsart und Temperatur des Warmwassers getrennt" },
+    "dhw_target_unknown": { "message": "Der aktive Warmwasser-Sollwert ist unbekannt. Prüfe Betriebsart und Zeitprogramm und versuche es erneut." },
     "target_required": { "message": "Eine Solltemperatur ist erforderlich" },
     "season_unavailable": { "message": "Remocon hat die aktuelle Betriebsjahreszeit nicht gemeldet" },
     "select_direct_mode": { "message": "Wähle Komfort oder Reduziert, bevor du den Thermostat änderst" },
@@ -63,7 +65,8 @@
         "title": "Optionen für ELCO Aerotop",
         "data": {
           "scan_interval": "Abfrageintervall in Sekunden",
-          "tank_charging": "Warmwasserladung anhand von Speichertemperatur und Vorlauf schätzen (experimentell)"
+          "tank_charging": "Warmwasserladung anhand von Speichertemperatur und Vorlauf schätzen (experimentell)",
+          "schedule_aware_dhw": "Aktuell wirksamen Warmwasser-Sollwert anzeigen und bearbeiten (folgt dem Zeitprogramm)"
         }
       }
     }

@@ -40,6 +40,7 @@ from .const import (
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
+    CONF_SCHEDULE_AWARE_DHW,
     CONF_TANK_CHARGING,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
@@ -55,7 +56,12 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .galevo import effective_dhw_target_temperature, next_time_program_transition
+from .galevo import (
+    DHW_SETPOINT_REDUCED,
+    active_dhw_target_route,
+    effective_dhw_target_temperature,
+    next_time_program_transition,
+)
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -241,6 +247,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             and (self._features or {}).get("hasEm20") is True
             and self.config_entry is not None
             and self.config_entry.options.get(CONF_TANK_CHARGING) is True
+        )
+
+    @property
+    def use_schedule_aware_dhw(self) -> bool:
+        """Limit schedule-aware hot-water display and writes to opted-in Galevo gateways."""
+        return (
+            self._system_type() == SYSTEM_TYPE_GALEVO
+            and self.config_entry is not None
+            and self.config_entry.options.get(CONF_SCHEDULE_AWARE_DHW) is True
         )
 
     def _cancel_dhw_transition_timer(self) -> None:
@@ -1519,10 +1534,20 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 requested_zones,
                 culture=self._culture,
             )
+            # Weekly programs are slow discovery and absent from command reads.
+            # Schedule-aware target resolution still needs them under the lock,
+            # so carry the cached programs over; an empty cache stays empty and
+            # the resolution reports the target as unknown instead of guessing.
+            schedules = data.discovery.schedules
+            if not schedules and self.data is not None:
+                schedules = self.data.discovery.schedules
             return replace(
                 data,
                 discovery=replace(
-                    data.discovery, system_items=system_items, system_type=SYSTEM_TYPE_GALEVO
+                    data.discovery,
+                    system_items=system_items,
+                    system_type=SYSTEM_TYPE_GALEVO,
+                    schedules=schedules,
                 ),
             )
         return await self.api.async_get_data(requested_zones, use_cache=False)
@@ -1937,6 +1962,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async def write(data: ElcoData) -> None:
             nonlocal expected, changed_mode
             plant = data.plant
+            write_comfort, write_reduced = comfort, reduced
             if comfort is not None or reduced is not None:
                 # Scheduled comfort and Always Active share the comfort argument
                 # but write different endpoints. Never retarget an edit in flight.
@@ -1946,6 +1972,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         translation_domain=DOMAIN, translation_key="dhw_mode_changed"
                     )
                 if mode is not None and mode != plant.dhw_mode.value:
+                    if self.use_schedule_aware_dhw and comfort is not None:
+                        # The active target depends on the mode being switched
+                        # to, so a combined change cannot be routed honestly.
+                        raise HomeAssistantError(
+                            translation_domain=DOMAIN, translation_key="dhw_combined_change"
+                        )
                     # Reject invalid targets before changing the operating mode.
                     replace(
                         plant, dhw_mode=replace(plant.dhw_mode, value=mode)
@@ -1962,10 +1994,35 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         raise failure
                     plant = observed.plant
                     changed_mode = True
-                _, expected = plant.galevo_dhw_temperature_change(comfort, reduced)
+                if self.use_schedule_aware_dhw and comfort is not None and reduced is None:
+                    # An edit of the displayed target must reach the variable the
+                    # user actually sees: the reduced setpoint while the program
+                    # is in an economy window. Resolve mode, boost and period
+                    # with the fresh locked read — never with the stale display
+                    # state. The weekly program itself is re-read here as well:
+                    # discovery refreshes it only hourly, and a program edited
+                    # in Remocon since then must not silently retarget a write.
+                    # Refuse to guess when the target cannot be determined.
+                    schedule = await self.api.async_get_galevo_time_prog("Dhw")
+                    if schedule is not None:
+                        data = replace(
+                            data,
+                            discovery=replace(
+                                data.discovery,
+                                schedules={**data.discovery.schedules, "Dhw": schedule},
+                            ),
+                        )
+                    route = active_dhw_target_route(data, dt_util.now())
+                    if route is None:
+                        raise HomeAssistantError(
+                            translation_domain=DOMAIN, translation_key="dhw_target_unknown"
+                        )
+                    if route == DHW_SETPOINT_REDUCED:
+                        write_comfort, write_reduced = None, comfort
+                _, expected = plant.galevo_dhw_temperature_change(write_comfort, write_reduced)
 
             await self.api.async_set_galevo_dhw_settings(
-                plant, comfort=comfort, reduced=reduced, mode=mode
+                plant, comfort=write_comfort, reduced=write_reduced, mode=mode
             )
 
         def matches(data: ElcoData) -> bool:

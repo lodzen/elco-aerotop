@@ -29,6 +29,7 @@ from .const import (
     CONF_BASE_URL,
     CONF_GATEWAY_ID,
     CONF_SCAN_INTERVAL,
+    CONF_SCHEDULE_AWARE_DHW,
     CONF_TANK_CHARGING,
     CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_BASE_URL,
@@ -352,13 +353,12 @@ class ElcoAerotopOptionsFlow(config_entries.OptionsFlow):
                 vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
             )
         }
-        if (
-            data is not None
-            and data.discovery.system_type == SYSTEM_TYPE_GALEVO
-            and data.discovery.features.get("hasEm20") is True
-        ):
-            enabled = self.config_entry.options.get(CONF_TANK_CHARGING, False)
-            schema[vol.Optional(CONF_TANK_CHARGING, default=enabled)] = bool
+        if data is not None and data.discovery.system_type == SYSTEM_TYPE_GALEVO:
+            if data.discovery.features.get("hasEm20") is True:
+                enabled = self.config_entry.options.get(CONF_TANK_CHARGING, False)
+                schema[vol.Optional(CONF_TANK_CHARGING, default=enabled)] = bool
+            schedule_aware = self.config_entry.options.get(CONF_SCHEDULE_AWARE_DHW, False)
+            schema[vol.Optional(CONF_SCHEDULE_AWARE_DHW, default=schedule_aware)] = bool
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(schema),  # ty: ignore[invalid-argument-type]
