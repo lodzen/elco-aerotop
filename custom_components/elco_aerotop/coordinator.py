@@ -40,6 +40,7 @@ from .const import (
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
+    CONF_SCHEDULE_AWARE_DHW,
     CONF_TANK_CHARGING,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
@@ -55,7 +56,13 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .galevo import effective_dhw_target_temperature, next_time_program_transition
+from .galevo import (
+    DHW_SETPOINT_ALWAYS,
+    DHW_SETPOINT_REDUCED,
+    editable_dhw_target_route,
+    effective_dhw_target_temperature,
+    next_time_program_transition,
+)
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
@@ -81,6 +88,9 @@ _OPTIONAL_PROBE_TIMEOUT = 65
 _BSB_PROBE_TIMEOUT = 30
 _GALEVO_METERING_TIMEOUT = 30
 _HP_STATUS_TIMEOUT = 5
+# Keep the first read immediate. Bound the extra time holding the per-gateway lock.
+_DHW_CONFIRMATION_DELAYS = (1.0, 4.0)
+_DHW_CONFIRMATION_BUDGET = 15.0
 _TRANSIENT_RECOVERY_DELAYS = (60, 300, 900)
 _DEFAULT_RATE_LIMIT_DELAY = 300
 _TRANSIENT_RESPONSE_STATUSES = frozenset({408, 500, 502, 503, 504})
@@ -241,6 +251,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             and (self._features or {}).get("hasEm20") is True
             and self.config_entry is not None
             and self.config_entry.options.get(CONF_TANK_CHARGING) is True
+        )
+
+    @property
+    def use_schedule_aware_dhw(self) -> bool:
+        """Limit schedule-aware hot-water display and writes to opted-in Galevo gateways."""
+        return (
+            self._system_type() == SYSTEM_TYPE_GALEVO
+            and self.config_entry is not None
+            and self.config_entry.options.get(CONF_SCHEDULE_AWARE_DHW) is True
         )
 
     def _cancel_dhw_transition_timer(self) -> None:
@@ -1879,12 +1898,26 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         comfort: float | None = None,
         reduced: float | None = None,
         mode: int | None = None,
+        native_target: bool = False,
     ) -> None:
         """Safely update DHW settings while preserving unchanged values."""
         if self._system_type() == SYSTEM_TYPE_GALEVO:
             if not GALEVO_WRITES_ENABLED:
                 raise HomeAssistantError("Galevo hot-water writes are disabled")
-            await self._async_set_galevo_dhw(comfort=comfort, reduced=reduced, mode=mode)
+            route = None
+            if native_target and self.use_schedule_aware_dhw:
+                if mode is not None or reduced is not None:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN, translation_key="dhw_combined_change"
+                    )
+                route = editable_dhw_target_route(self.data, dt_util.now())
+                if route is None:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN, translation_key="dhw_target_unknown"
+                    )
+            await self._async_set_galevo_dhw(
+                comfort=comfort, reduced=reduced, mode=mode, displayed_route=route
+            )
             return
         async with self._command_lock:
             try:
@@ -1927,8 +1960,35 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             except ElcoApiError as err:
                 raise HomeAssistantError(str(err)) from err
 
+    async def _async_check_dhw_route(self, data: ElcoData, displayed_route: str) -> None:
+        """Check the original destination again under the gateway lock."""
+        if displayed_route != DHW_SETPOINT_ALWAYS:
+            try:
+                schedule = await self.api.async_get_galevo_time_prog("Dhw")
+            except (ElcoConnectionError, ElcoResponseError) as err:
+                # This is a preflight read. Never reconcile it as a possible write.
+                self._record_response_backoff(err)
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="dhw_target_unknown"
+                ) from err
+            schedules = {**self._slow_discovery.schedules, "Dhw": schedule}
+            self._slow_discovery = replace(self._slow_discovery, schedules=schedules)
+            data = replace(data, discovery=replace(data.discovery, schedules=schedules))
+        route = editable_dhw_target_route(data, dt_util.now())
+        if route != displayed_route:
+            self._publish_galevo_snapshot(data)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="dhw_target_unknown" if route is None else "dhw_target_changed",
+            )
+
     async def _async_set_galevo_dhw(
-        self, *, comfort: float | None, reduced: float | None, mode: int | None
+        self,
+        *,
+        comfort: float | None,
+        reduced: float | None,
+        mode: int | None,
+        displayed_route: str | None,
     ) -> None:
         expected: tuple[float, float | None] | None = None
         changed_mode = False
@@ -1937,6 +1997,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async def write(data: ElcoData) -> None:
             nonlocal expected, changed_mode
             plant = data.plant
+            write_comfort, write_reduced = comfort, reduced
             if comfort is not None or reduced is not None:
                 # Scheduled comfort and Always Active share the comfort argument
                 # but write different endpoints. Never retarget an edit in flight.
@@ -1962,10 +2023,14 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         raise failure
                     plant = observed.plant
                     changed_mode = True
-                _, expected = plant.galevo_dhw_temperature_change(comfort, reduced)
+                if displayed_route is not None:
+                    await self._async_check_dhw_route(data, displayed_route)
+                    if displayed_route == DHW_SETPOINT_REDUCED:
+                        write_comfort, write_reduced = None, comfort
+                _, expected = plant.galevo_dhw_temperature_change(write_comfort, write_reduced)
 
             await self.api.async_set_galevo_dhw_settings(
-                plant, comfort=comfort, reduced=reduced, mode=mode
+                plant, comfort=write_comfort, reduced=write_reduced, mode=mode
             )
 
         def matches(data: ElcoData) -> bool:
@@ -1982,7 +2047,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             ) == expected
 
         try:
-            await self._async_galevo_command("Domestic hot water change", write, matches)
+            await self._async_galevo_command(
+                "Domestic hot water change",
+                write,
+                matches,
+                delayed_confirmation=comfort is not None or reduced is not None,
+            )
         except HomeAssistantError as err:
             if changed_mode:
                 raise HomeAssistantError(
@@ -1997,17 +2067,32 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         write: Callable[[], Awaitable[Any]],
         matches: Callable[[ElcoData], bool],
         description: str,
+        delayed_confirmation: bool = False,
     ) -> tuple[ElcoData, HomeAssistantError | None]:
-        """Verify once and allow one more read if Remocon still shows the old value."""
+        """Verify a single write without publishing intermediate stale snapshots."""
         observed: ElcoData | None = None
 
         async def reconcile() -> ElcoData:
             nonlocal observed
             try:
                 observed = await self._async_fresh_data()
-                if not matches(observed):
+                if matches(observed):
+                    return observed
+                if not delayed_confirmation:
                     observed = await self._async_fresh_data()
+                    return observed
+                # Only reads are repeated. The same guard applies after an ambiguous POST.
+                async with asyncio.timeout(_DHW_CONFIRMATION_BUDGET):
+                    for delay in _DHW_CONFIRMATION_DELAYS:
+                        self._check_command_allowed()
+                        await asyncio.sleep(delay)
+                        self._check_command_allowed()
+                        observed = await self._async_fresh_data()
+                        if matches(observed):
+                            break
                 return observed
+            except TimeoutError as err:
+                raise ElcoConnectionError("Galevo confirmation timed out") from err
             except ElcoAuthenticationError:
                 if self.config_entry is not None and not self.unloading:
                     self.config_entry.async_start_reauth(self.hass)
@@ -2041,6 +2126,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         description: str,
         write: Callable[[ElcoData], Awaitable[Any]],
         matches: Callable[[ElcoData], bool],
+        *,
+        delayed_confirmation: bool = False,
     ) -> None:
         """Validate, send and verify a Galevo command under the gateway lock."""
         if self._system_type() != SYSTEM_TYPE_GALEVO:
@@ -2054,6 +2141,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         write=lambda: write(fresh),
                         matches=matches,
                         description=description,
+                        delayed_confirmation=delayed_confirmation,
                     )
                     self._publish_galevo_snapshot(observed)
                 if failure is not None:
@@ -2117,7 +2205,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 and data.plant.dhw_reduced_temperature.value == economy
             )
 
-        await self._async_galevo_command("Scheduled hot-water comfort change", write, confirmed)
+        await self._async_galevo_command(
+            "Scheduled hot-water comfort change", write, confirmed, delayed_confirmation=True
+        )
 
     def set_pending_holiday(self, *, start: date | None, end: date | None) -> None:
         """Store the local draft without changing the gateway."""
@@ -2213,7 +2303,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if not matches(data):
                 await self.api.async_set_galevo_data_item(item, value)
 
-        await self._async_galevo_command("Data item change", write, matches)
+        await self._async_galevo_command(
+            "Data item change", write, matches, delayed_confirmation=item_key == "IsDhwBoost:0"
+        )
 
     async def async_set_zone_mode(self, zone_number: int, mode: int) -> None:
         """Safely update a heating-zone operating mode."""

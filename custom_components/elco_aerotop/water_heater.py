@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .capabilities import supports_native_water_heater
 from .const import DOMAIN, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
@@ -25,6 +26,14 @@ from .control_mapping import (
 )
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
+from .galevo import (
+    DHW_SETPOINT_COMFORT,
+    DHW_SETPOINT_REDUCED,
+    active_dhw_target_route,
+    editable_dhw_target_route,
+    effective_dhw_target_temperature,
+)
+from .models import NumericVariable
 
 
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
@@ -57,7 +66,11 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
 
         operations = self.operation_list
         target_ready = scheduled_ready
-        if self._galevo:
+        if self.coordinator.use_schedule_aware_dhw:
+            target_ready = (
+                editable_dhw_target_route(self.coordinator.data, dt_util.now()) is not None
+            )
+        elif self._galevo:
             target_ready = plant.galevo_dhw_temperature_write_error(comfort=True) is None
             if not target_ready and not plant.dhw_target_temperature.read_only:
                 # A combined command can switch to a mode with a usable setpoint.
@@ -93,7 +106,13 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
 
     @property
     def native_target_temperature(self) -> float | None:
-        """Return the normal DHW comfort target."""
+        """Return the DHW target, following the weekly program when opted in."""
+        if self.coordinator.use_schedule_aware_dhw:
+            # Show the target the plant actually heats toward: reduced inside
+            # economy windows, the permanent setpoint when Always active,
+            # comfort otherwise. An unresolvable schedule or mode is shown as
+            # unknown rather than falling back to a misleading static comfort.
+            return effective_dhw_target_temperature(self.coordinator.data, dt_util.now())
         return self.coordinator.data.plant.dhw_target_temperature.value
 
     if not hasattr(WaterHeaterEntity, "native_temperature_unit"):
@@ -102,19 +121,46 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         current_temperature = native_current_temperature
         target_temperature = native_target_temperature
 
+    def _bounds_variable(self) -> NumericVariable:
+        """Return the setpoint variable the displayed target belongs to."""
+        plant = self.coordinator.data.plant
+        if self.coordinator.use_schedule_aware_dhw:
+            route = active_dhw_target_route(self.coordinator.data, dt_util.now())
+            if route == DHW_SETPOINT_REDUCED:
+                return plant.dhw_reduced_temperature
+            if route == DHW_SETPOINT_COMFORT:
+                return plant.dhw_comfort_temperature
+        return plant.dhw_target_temperature
+
     @property
     def min_temp(self) -> float:
-        minimum = self.coordinator.data.plant.dhw_target_temperature.minimum
-        return minimum if minimum is not None else 5.0
+        plant = self.coordinator.data.plant
+        variable = self._bounds_variable()
+        minimum = variable.minimum if variable.minimum is not None else 5.0
+        if self.coordinator.use_schedule_aware_dhw and variable is plant.dhw_comfort_temperature:
+            # Comfort must stay at or above reduced; the pair write is rejected
+            # otherwise, so reflect the companion limit in the editor bounds.
+            reduced = plant.dhw_reduced_temperature.value
+            if reduced is not None:
+                minimum = max(minimum, reduced)
+        return minimum
 
     @property
     def max_temp(self) -> float:
-        maximum = self.coordinator.data.plant.dhw_target_temperature.maximum
-        return maximum if maximum is not None else 65.0
+        plant = self.coordinator.data.plant
+        variable = self._bounds_variable()
+        maximum = variable.maximum if variable.maximum is not None else 65.0
+        if self.coordinator.use_schedule_aware_dhw and variable is plant.dhw_reduced_temperature:
+            # Reduced must stay at or below comfort; mirror that companion
+            # limit so the editor cannot offer values the plant would reject.
+            comfort = plant.dhw_comfort_temperature.value
+            if comfort is not None:
+                maximum = min(maximum, comfort)
+        return maximum
 
     @property
     def target_temperature_step(self) -> float | None:
-        return self.coordinator.data.plant.dhw_target_temperature.step or 0.5
+        return self._bounds_variable().step or 0.5
 
     @property
     def current_operation(self) -> str | None:
@@ -122,7 +168,7 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         return dhw_operation(self.coordinator.data.plant.dhw_mode)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set the DHW comfort target and optional operating mode."""
+        """Set the native target, preserving the default comfort behavior."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="target_required")
@@ -133,7 +179,9 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
                 mode = self._mode_for_operation(str(operation))
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
-        await self.coordinator.async_set_dhw(comfort=float(temperature), mode=mode)
+        await self.coordinator.async_set_dhw(
+            comfort=float(temperature), mode=mode, native_target=True
+        )
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
         """Set a verified ELCO DHW operating mode."""

@@ -164,6 +164,28 @@ limits/options, serialize commands per device, and preserve companion values req
 An ambiguous transport or server failure never causes the command to be resent; an uncached read
 reconciles the result when Remocon permits another request.
 
+### Schedule-aware hot-water target (opt-in)
+
+By default, the Galevo water heater edits scheduled comfort in **Time Based** mode.
+An evening automation can still set tomorrow’s comfort temperature. The separate
+temperature numbers keep their existing destinations.
+
+Enable **Show and edit the hot-water target currently in effect** in the integration
+options to make the native water heater follow the weekly program. With comfort at
+53 °C and reduced at 40 °C, the control shows 40 °C during a reduced period. Setting
+42 °C then changes only the reduced value. **Always active** uses its own permanent
+target. The separate charging estimate option is independent.
+
+Before writing, the integration checks the mode, boost state, permissions and limits
+again under the command lock. In Time Based mode it also reads the weekly program
+again. If the destination changed, check the refreshed value and retry. A missing
+or invalid program blocks the scheduled edit. During boost or when the gateway
+cannot confirm that boost is off, the native target is read-only. Change the mode
+and temperature separately.
+
+The control uses the active setpoint’s step and limits. Reduced cannot exceed comfort.
+After a scheduled edit, the integration checks both temperatures on the gateway.
+
 ## Advanced and compatibility controls
 
 Use the thermostat and water heater for comfort temperatures and operating modes. Standalone

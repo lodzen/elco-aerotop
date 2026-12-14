@@ -69,6 +69,7 @@ def test_temperatures_in_display_units(mode, units, room, dial, tank, hot_target
     )
     coordinator = Mock()
     coordinator.api.gateway_id = "TEST"
+    coordinator.use_schedule_aware_dhw = False
     coordinator.data = ElcoData("TEST", plant, {1: zone})
     for entity, current, target in (
         (ElcoZoneClimate(coordinator, 1), room, dial),
@@ -90,6 +91,7 @@ def test_temperatures_in_display_units(mode, units, room, dial, tank, hot_target
 def test_missing_targets_and_unusable_probes_stay_unknown(probe, fault):
     coordinator = Mock()
     coordinator.api.gateway_id = "TEST"
+    coordinator.use_schedule_aware_dhw = False
     zone = ZoneState.parse(
         1,
         {

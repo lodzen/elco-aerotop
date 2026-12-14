@@ -2,6 +2,22 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b9
+
+- Give Galevo gateways more time to confirm a hot-water temperature or boost change.
+  If the first reading still differs, check again after one second and once more
+  after another four seconds. Only the final reading is published. A delayed or
+  ambiguous result never causes the integration to repeat the write.
+- Keep the opt-in water heater target read-only while boost is active or unknown.
+  The cause of the reported boost switch error is still under investigation.
+
+### Also included from the local beta 8 preview
+
+- Let Galevo users opt in to displaying and editing the active hot-water target. Existing automations keep their default comfort target. Thanks to @lodzen for the field traces and the implementation in [#47](https://github.com/thomasgregg/elco-aerotop/pull/47).
+- Reject edits if the destination changes, the scheduled program cannot be confirmed or boost is active or unknown. Verify both scheduled values after a write. The charging estimates and polling interval stay unchanged.
+- Keep the pump and coil indications visible while withholding route arrows when an estimated hot-water source has no confirmed heating mode. Controllers with a direct Q3 output keep their existing behavior.
+- Retry incomplete Home Assistant entity lookups after upgrades. The card and editor share the retry, and unrelated edits preserve a temporarily hidden hot-water priority setting.
+
 ## 0.5.16b7
 
 - Discover optional readings individually on BSB and Galevo. A valid zero counts. Missing data, out-of-service points and restricted endpoints no longer populate whole groups of new sensors.

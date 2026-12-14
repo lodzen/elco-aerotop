@@ -298,6 +298,7 @@ const CARD_MESSAGES = {
     online: "Gateway online",
     circuitChoice: "Circuit",
     optionalMode: "Optional. Used when the gateway provides a separate operating-mode sensor.",
+    estimateMode: "With estimated charging, arrows require a heat pump operating mode. Check that the mode sensor is enabled.",
     sourceDevice: "Heat pump device",
     unmapped: "No automatic match",
     freshness: "Last successful sample timestamp (optional)",
@@ -416,6 +417,7 @@ const CARD_MESSAGES = {
     online: "Gateway online",
     circuitChoice: "Heizkreis",
     optionalMode: "Optional. Nur bei Gateways mit eigenem Sensor für den Betriebszustand.",
+    estimateMode: "Bei geschätzter Ladung benötigen die Pfeile den Betriebszustand der Wärmepumpe. Prüfe, ob der Sensor aktiviert ist.",
     sourceDevice: "Wärmepumpengerät",
     unmapped: "Automatische Zuordnung fehlt",
     freshness: "Zeitpunkt der letzten erfolgreichen Abfrage (optional)",
@@ -534,6 +536,7 @@ const CARD_MESSAGES = {
     online: "Passerelle en ligne",
     circuitChoice: "Circuit",
     optionalMode: "Facultatif. Utilisé si la passerelle fournit un capteur de mode de fonctionnement distinct.",
+    estimateMode: "Avec la charge estimée, les flèches nécessitent le mode de la pompe à chaleur. Vérifiez que le capteur est activé.",
     sourceDevice: "Pompe à chaleur",
     unmapped: "Aucune association automatique",
     freshness: "Horodatage du dernier relevé réussi (facultatif)",
@@ -619,9 +622,25 @@ function registryFor(hass, device) {
   if (previous?.signature === signature && (!previous.failedAt || Date.now()-previous.failedAt < 30000)) return previous;
   const record = {signature};
   cache.set(device, record);
-  record.promise = hass.callWS({type:"config/entity_registry/get_entries",entity_ids:ids}).then(entries => {
-    record.rows = Object.values(entries).filter(row => row?.device_id === device && row.platform === "elco_aerotop" && !row.disabled_by);
-  }).catch(() => { record.failedAt = Date.now(); });
+  // During an upgrade HA can return null for an ID still in the frontend registry.
+  // A partial map could hide the editor switch or select an estimate in place of Q3.
+  async function discover(retry) {
+    const entries = await hass.callWS({type:"config/entity_registry/get_entries",entity_ids:ids});
+    const rows = ids.map(id => entries[id]);
+    if (rows.every((row,i) => row?.entity_id === ids[i] && row.device_id === device &&
+        row.platform === "elco_aerotop" && !row.disabled_by && typeof row.unique_id === "string" && row.unique_id)) {
+      record.rows = rows;
+      return;
+    }
+    if (retry && cache.get(device) === record) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      if (cache.get(device) === record && hass.connection.connected !== false) return discover(false);
+    }
+    record.failedAt = Date.now();
+  }
+  record.promise = discover(previous?.signature !== signature).catch(()=>{
+    record.failedAt = Date.now();
+  });
   return record;
 }
 function zoneList(rows) {
@@ -806,7 +825,8 @@ function operation(hass, sources, config, now) {
   const stop=offline?"offline":stale?"stale":"";
   // A new/opaque controller status must never be treated as a verified hydraulic route.
   const safeController=(!sources.controller || directOn || directIdle) &&
-    (!sources.mode || ["heating","booster_heating","rating_heating_mode","cascade_heating"].includes(mode));
+    (sources.mode ? ["heating","booster_heating","rating_heating_mode","cascade_heating"].includes(mode)
+      : !usesChargingEstimate(hass,sources.q3));
   let route="none";
   if (!stop && !special && safeController && running===true && config.show_route!==false) {
     if (heat===true && q3===false && config.layout!=="justTank") route="heat";
@@ -1201,7 +1221,11 @@ class ElcoHeatPumpEditor extends DeviceView {
     const data=event.detail.value;
     const config={...this._config};
     const entities={...config.entities};
-    for(const key of Object.keys(OPTIONS))config[key]=data[key];
+    for(const key of Object.keys(OPTIONS)){
+      // An event from the previous form can arrive just after discovery completes.
+      if(key==="dhw_priority" && (this._sources.q3?.priorityEligible!==true || !(key in data)))continue;
+      config[key]=data[key];
+    }
     for(const role of [...MEASUREMENTS,...STATUS,"freshness"]){
       if(data[role])entities[role]=data[role];else delete entities[role];
     }
@@ -1271,14 +1295,14 @@ class ElcoHeatPumpEditor extends DeviceView {
       descriptions[role]=(entity?.attributes.friendly_name || binding.id)+" · "+state;
     }
     const roles=[...MEASUREMENTS,...STATUS];
-    const helpKey=JSON.stringify([language,descriptions,notice]);
+    const helpKey=JSON.stringify([language,descriptions,notice,estimated]);
     if(this._helpKey!==helpKey){
       this.form.computeHelper=field=>{
         if(field.name==="device_id")return notice && notice!=="loading"?t(notice):"";
         if(field.name==="readings" || field.name==="activity")return t("mapHelp");
         if(field.name==="freshness")return t("freshHelp");
         if(field.name==="dhw_priority")return t("priorityHelp");
-        if(field.name==="mode" && !descriptions.mode)return t("optionalMode");
+        if(field.name==="mode" && !descriptions.mode)return t(estimated?"estimateMode":"optionalMode");
         if(roles.includes(field.name))return descriptions[field.name]||t("unmapped");
         return "";
       };

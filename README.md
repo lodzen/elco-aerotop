@@ -57,7 +57,7 @@ After setting up the integration, choose **Edit dashboard → Add card → ELCO 
 
 On **Galevo EM20**, open the ELCO device in Home Assistant and enable **Estimated DHW charging** in its entity list. This sensor is disabled by default. With automatic source selection, the card then shows **Charging (estimated)** when the sensor turns on and highlights the tank route when the heat pump is running and the heating circuit is inactive. If your system diverts heat to the tank during charging, an optional [priority setting](docs/flow-card.md#hot-water-priority) can also show the tank route while the circuit still reports active.
 
-On **Galevo**, the card shows the current hot-water target from the schedule when available. In Time Based mode the water-heater control still edits comfort. Use the separate economy control to change the reduced target.
+On **Galevo**, the card shows the current hot-water target from the schedule when available. In Time Based mode the water heater edits comfort by default. Use the separate economy control for the reduced target or enable [schedule-aware editing](docs/entities.md#schedule-aware-hot-water-target-opt-in) to follow the active period.
 
 On BSB gateways with maintenance sensors, tap **Maintenance** in the heat pump panel to see both controller messages and their priorities. Under **Edit card → Readings and maintenance**, you can show or hide **Maintenance** and **Difference ΔT** independently.
 
@@ -310,10 +310,13 @@ companion value. Every write therefore follows this sequence:
 9. Publish the refreshed core state. BSB updates optional system readings in the background.
    Galevo plant-wide controls publish the complete verification snapshot directly.
 
-Galevo plant-wide controls allow one additional uncached read if the first snapshot does not
-confirm the requested values. The command succeeds when a readback confirms the change and
-reports an unconfirmed result if the final read still differs. Failed verification can leave
-the outcome unknown. The integration honors Remocon's `Retry-After`.
+Galevo checks the result immediately. For hot-water temperatures and the boost switch,
+if the first snapshot differs, the integration waits one second before checking again
+and another four seconds before a final check. The two additional reads and waits share
+a 15-second budget. The first matching snapshot ends verification. Other plant-wide
+controls keep their single immediate retry. A final mismatch is reported as unconfirmed.
+Failed verification can leave the outcome unknown. The integration honors Remocon's
+`Retry-After` and never repeats a write because of stale readings.
 
 Galevo plant mode uses the mobile `POST /api/v2/remote/plantData/{gateway}/mode`
 route with `{new, old}`. The integration refreshes the current mode and choices before sending,
@@ -321,12 +324,14 @@ then reads back the result. A rejected request or a readback that still shows th
 is reported as a failure. If a follow-up read fails after an acknowledgement, the outcome
 is reported as unknown.
 
-Use the native Galevo water heater to set scheduled comfort in **Time Based** mode and the
+By default, the native Galevo water heater sets scheduled comfort in **Time Based** mode and the
 always-active target in **Always active** mode. A scheduled comfort change preserves the economy
 setpoint and checks both setpoints on readback. Existing **Scheduled hot water comfort temperature**
 numbers continue to work in Time Based mode. The integration honors read-only targets.
-A request to change both mode and temperature checks the destination target before switching mode
-and again after the mode is confirmed. It reports a partial result if only the mode changes.
+By default, a combined mode and temperature request checks the destination before switching
+mode and again after confirmation. It reports a partial result if only the mode changes.
+With schedule-aware editing enabled, change the mode and temperature separately. The
+water heater requires a confirmed destination and boost off before accepting a target edit.
 
 Polling and optional discovery use the same gateway-traffic lock. Optional discovery releases it
 between requests so a user command can proceed without overlapping controller traffic.

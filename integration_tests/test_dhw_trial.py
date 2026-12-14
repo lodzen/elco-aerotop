@@ -20,7 +20,7 @@ from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, GATEWAY_ID, fake_gateway, make_entry
 
 from custom_components.elco_aerotop.api import ElcoResponseError
-from custom_components.elco_aerotop.const import CONF_TANK_CHARGING
+from custom_components.elco_aerotop.const import CONF_SCHEDULE_AWARE_DHW, CONF_TANK_CHARGING
 from custom_components.elco_aerotop.diagnostics import async_get_config_entry_diagnostics
 from custom_components.elco_aerotop.pressure import PRESSURE_INPUTS
 
@@ -189,6 +189,8 @@ async def test_charging_option_is_limited_to_em20(hass, monkeypatch, family, gal
     assert not coordinator.use_tank_charging
     form = await hass.config_entries.options.async_init(entry.entry_id)
     assert (CONF_TANK_CHARGING in form["data_schema"].schema) == (family == "em20")
+    assert not coordinator.use_schedule_aware_dhw
+    assert (CONF_SCHEDULE_AWARE_DHW in form["data_schema"].schema) == (family != "bsb")
 
 
 @pytest.mark.parametrize("model", ["Rvs 61", "RVS61.843", "RVS610", "unknown"])

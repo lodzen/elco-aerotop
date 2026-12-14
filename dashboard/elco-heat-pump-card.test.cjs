@@ -173,12 +173,14 @@ test("hot-water estimate is opt-in, follows renamed entities and never replaces 
   const row=(id,key)=>({entity_id:"binary_sensor."+id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"});
   const estimate=row("renamed","dhw_charging"), q3=row("reported","dhw_output_active");
   const run=row("running","heat_pump_running"), heat=row("circuit","zone_1_heating_active");
+  const mode={...row("mode","heat_pump_mode"),entity_id:"sensor.mode"};
   const hass={states:{},entities:{},connection:{connected:true},callWS:async()=>hass.entities};
+  hass.states[mode.entity_id]=state("heating");
   hass.states[run.entity_id]=state("on");
   hass.states[heat.entity_id]=state("off");
   hass.states[estimate.entity_id]=state("on",{friendly_name:"Tank signal"});
   async function render(rows,entities={}) {
-    hass.entities=Object.fromEntries(rows.map(entry=>[entry.entity_id,entry]));
+    hass.entities=Object.fromEntries([...rows,mode].map(entry=>[entry.entity_id,entry]));
     for (const view of [card,editor]) {
       view.setConfig({device_id:"example",entities});
       view.hass=hass;
@@ -589,6 +591,185 @@ function priorityFixture(){
   hass.callWS=async()=>hass.entities;
   return {now,rows,hass,add,read};
 }
+
+test("estimated charging needs a known heating mode for every route, even with priority off",()=>{
+  for(const [heat,tank,expected] of [["on","off","heat"],["off","on","tank"],["on","on","tank"]]){
+    const {hass,rows,read}=priorityFixture();
+    hass.states["binary_sensor.zone"]=state(heat);
+    hass.states["binary_sensor.tank"]=state(tank);
+    for(const enabled of [false,true]){
+      const cfg={dhw_priority:enabled};
+      for(const mode of ["heating","booster_heating","rating_heating_mode","cascade_heating"]){
+        hass.states["sensor.mode"]=state(mode);
+        assert.equal(read(cfg).route,!enabled && heat===tank?"none":expected);
+      }
+      for(const mode of [state("timeguard"),state("standby"),state("unknown"),state("unavailable"),
+        state("heating",{restored:true}),state("future_mode"),undefined]){
+        hass.states["sensor.mode"]=mode;
+        for(const pump of ["on","off"]){
+          hass.states["binary_sensor.pump"]=state(pump);
+          const op=read(cfg);
+          assert.equal(op.route,"none");
+          assert.equal(op.running,pump==="on");
+          assert.equal(op.q3,tank==="on");
+        }
+        hass.states["binary_sensor.pump"]=state("on");
+      }
+    }
+    const index=rows.findIndex(row=>row.entity_id==="sensor.mode");
+    rows.splice(index,1);
+    hass.states["sensor.mode"]=state("heating");
+    assert.equal(read({}).route,"none");
+    assert.equal(read({dhw_priority:true}).route,"none");
+    const override="binary_sensor.external";
+    hass.entities[override]={platform:"elco_aerotop",translation_key:"dhw_charging"};
+    hass.states[override]=state(tank);
+    assert.equal(read({entities:{q3:override}}).route,"none");
+    rows.find(row=>row.entity_id==="binary_sensor.tank").unique_id="TEST_dhw_output_active";
+    assert.equal(read({dhw_priority:true}).route,heat===tank?"none":expected);
+  }
+});
+
+function priorityEditor(hass,options={}){
+  const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
+  Object.assign(editor,{form:{},isConnected:true,dispatchEvent:event=>{editor.saved=event.detail.config}});
+  editor.setConfig({device_id:"example",...options});
+  editor.hass=hass;
+  editor.hasPriority=()=>editor.form.schema.find(f=>f.name==="appearance").schema.some(f=>f.name==="dhw_priority");
+  return editor;
+}
+
+test("editor and card recover together from partial discovery with unchanged entity IDs",async t=>{
+  const {hass}=priorityFixture();
+  let calls=0;
+  hass.callWS=async()=>++calls===1?{...hass.entities,"sensor.mode":null}:hass.entities;
+  const editor=priorityEditor(hass),card=makeCard();
+  t.after(()=>card.disconnectedCallback());
+  card.setConfig({device_id:"example",dhw_priority:true});
+  card.hass=hass;
+  assert.equal(card._record,editor._record);
+  assert.equal(editor.hasPriority(),false);
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),true);
+  assert.equal(card.board.dataset.route,"tank");
+  editor.hass={...hass,entities:{...hass.entities}};
+  assert.equal(calls,2);
+});
+
+test("incomplete registry never substitutes an estimate for unresolved Q3 and backs off",async()=>{
+  const {hass,rows,add}=priorityFixture();
+  add("binary_sensor.output","dhw_output_active","off");
+  hass.entities["binary_sensor.output"]=rows.at(-1);
+  let calls=0;
+  hass.callWS=async()=>{
+    calls++;
+    const entries={...hass.entities};
+    if(calls===1)delete entries["binary_sensor.output"];
+    if(calls===2)entries["binary_sensor.output"]={...rows.at(-1),device_id:"other"};
+    return entries;
+  };
+  const editor=priorityEditor(hass,{dhw_priority:true});
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),false);
+  assert.equal(editor._sources.q3,undefined);
+  assert.ok(editor._record.failedAt);
+  for(let i=0;i<20;i++)editor.hass={...hass};
+  assert.equal(calls,2);
+  editor._record.failedAt=Date.now()-31000;
+  editor.hass=hass;
+  await editor._record.promise;
+  assert.equal(calls,3);
+  assert.equal(editor._sources.q3.id,"binary_sensor.output");
+  assert.equal(editor.hasPriority(),false);
+});
+
+test("a late partial reply cannot overwrite a newer registry or start a redundant retry",async()=>{
+  const {hass,rows,add}=priorityFixture();
+  let resolveFirst,calls=0;
+  hass.callWS=async()=>++calls===1?new Promise(resolve=>{resolveFirst=resolve}):hass.entities;
+  const editor=priorityEditor(hass),first=editor._record;
+  add("binary_sensor.reported","dhw_output_active","on");
+  hass.entities={...hass.entities,"binary_sensor.reported":rows.at(-1)};
+  editor.hass=hass;
+  const next=editor._record;
+  await next.promise;
+  resolveFirst({});
+  await first.promise;
+  assert.equal(editor._record,next);
+  assert.equal(editor._sources.q3.id,"binary_sensor.reported");
+  assert.equal(editor.hasPriority(),false);
+  assert.equal(calls,2);
+});
+
+test("registry errors and malformed mappings observe cooldown without repeated immediate retries",async()=>{
+  const {hass}=priorityFixture();
+  const id="sensor.mode",mode=hass.entities[id];
+  let calls=0;
+  hass.callWS=async()=>{calls++;throw Error("offline")};
+  const editor=priorityEditor(hass);
+  await editor._record.promise;
+  assert.equal(calls,1);
+  for(const change of [{unique_id:""},{entity_id:"sensor.wrong"},{disabled_by:"user"},{platform:"other"}]){
+    const prior=editor._record;
+    assert.ok(prior.failedAt);
+    editor.hass=hass;
+    assert.equal(editor._record,prior);
+    prior.failedAt=Date.now()-31000;
+    hass.callWS=async()=>{calls++;return {...hass.entities,[id]:{...mode,...change}}};
+    editor.hass=hass;
+    await editor._record.promise;
+    assert.ok(editor._record.failedAt);
+    assert.equal(editor.hasPriority(),false);
+  }
+  assert.equal(calls,5);
+});
+
+test("enabling a previously disabled mode sensor updates the existing editor without re-adding the card",async()=>{
+  const {hass}=priorityFixture();
+  const mode=hass.entities["sensor.mode"];
+  hass.entities["sensor.mode"]={...mode,disabled_by:"user"};
+  const editor=priorityEditor(hass,{dhw_priority:true});
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),false);
+  hass.entities={...hass.entities,"sensor.mode":mode};
+  editor.hass=hass;
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),true);
+  assert.equal(editor.form.data.dhw_priority,true);
+});
+
+test("a delayed edit from the pre-upgrade form preserves saved priority after discovery",async()=>{
+  const {hass}=priorityFixture();
+  const editor=priorityEditor(hass,{dhw_priority:true});
+  const pending={...editor.form.data,animate:false};
+  delete pending.dhw_priority;
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),true);
+  editor.changed({stopPropagation(){},detail:{value:pending}});
+  assert.equal(editor.saved.dhw_priority,true);
+  assert.equal(editor.saved.animate,false);
+  editor.changed({stopPropagation(){},detail:{value:{...editor.form.data,dhw_priority:false}}});
+  assert.equal(editor.saved.dhw_priority,undefined);
+});
+
+test("hidden priority survives unrelated edits and missing-mode help reflects the selected source",async()=>{
+  const {hass}=priorityFixture();
+  delete hass.entities["sensor.mode"];
+  const editor=priorityEditor(hass,{dhw_priority:true});
+  await editor._record.promise;
+  assert.equal(editor.hasPriority(),false);
+  const fields={...editor.form.data,animate:false};
+  delete fields.dhw_priority;
+  editor.changed({stopPropagation(){},detail:{value:fields}});
+  assert.equal(editor.saved.dhw_priority,true);
+  for(const [language,word] of [["en","arrows"],["de","Pfeile"],["fr","flèches"]]){
+    editor.hass={...hass,language};
+    assert.ok(editor.form.computeHelper({name:"mode"}).includes(word));
+    editor.setConfig({device_id:"example",entities:{q3:"binary_sensor.custom"}});
+    assert.ok(!editor.form.computeHelper({name:"mode"}).includes(word));
+    editor.setConfig({device_id:"example"});
+  }
+});
 
 test("effective tank target wins by capability, never by temperature or registry order",()=>{
   const {rows,add,hass}=priorityFixture();

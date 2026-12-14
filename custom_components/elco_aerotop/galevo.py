@@ -16,6 +16,7 @@ _DHW_MODE_TIME_BASED = 1
 
 DHW_SETPOINT_COMFORT = "comfort"
 DHW_SETPOINT_REDUCED = "reduced"
+DHW_SETPOINT_ALWAYS = "always"
 
 # Slice starts are minute-of-day values, so one day brackets every legal
 # start; a weekly program repeats every seven days, making an eight-day scan
@@ -220,12 +221,32 @@ def dhw_scheduled_period(data: ElcoData, moment: datetime) -> str | None:
 
 
 def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float | None:
-    """Derive a read-only Galevo target without changing the editable setpoint."""
+    """Resolve the target for display, including during boost."""
+    route = active_dhw_target_route(data, moment)
+    if route == DHW_SETPOINT_ALWAYS:
+        return data.plant.dhw_always_temperature.value
+    if route == DHW_SETPOINT_COMFORT:
+        return data.plant.dhw_comfort_temperature.value
+    if route == DHW_SETPOINT_REDUCED:
+        return data.plant.dhw_reduced_temperature.value
+    return None
+
+
+def active_dhw_target_route(data: ElcoData, moment: datetime) -> str | None:
+    """Return which underlying setpoint a Galevo plant currently heats toward.
+
+    Mirrors the effective-target resolution but names the route instead of the
+    value, so opt-in writes can reach the variable the user actually sees:
+    ``"always"`` for the permanent Always-active setpoint, ``"comfort"`` or
+    ``"reduced"`` inside Time Based mode, and ``None`` whenever the active
+    target cannot be determined honestly — an unknown mode, an illegible boost
+    state, or a missing program must never silently retarget an edit.
+    """
     if data.discovery.system_type != SYSTEM_TYPE_GALEVO:
         return None
     mode = system_item_number(data, "DhwMode")
     if mode == 2:  # Always active has a separate permanent setpoint.
-        return data.plant.dhw_always_temperature.value
+        return DHW_SETPOINT_ALWAYS
     if mode != _DHW_MODE_TIME_BASED:
         return None
     boost = data.discovery.system_item("IsDhwBoost")
@@ -235,13 +256,21 @@ def effective_dhw_target_temperature(data: ElcoData, moment: datetime) -> float 
         if active is None or (isinstance(raw, int | float) and raw not in (0, 1)):
             return None
         if active:
-            return data.plant.dhw_comfort_temperature.value
-    period = dhw_scheduled_period(data, moment)
-    if period == DHW_SETPOINT_COMFORT:
-        return data.plant.dhw_comfort_temperature.value
-    if period == DHW_SETPOINT_REDUCED:
-        return data.plant.dhw_reduced_temperature.value
-    return None
+            return DHW_SETPOINT_COMFORT
+    return dhw_scheduled_period(data, moment)
+
+
+def editable_dhw_target_route(data: ElcoData, moment: datetime) -> str | None:
+    """Only advertise a writable destination when boost is confirmed off."""
+    if galevo_item_switch_value(data.discovery.system_item("IsDhwBoost")) is not False:
+        return None
+    route = active_dhw_target_route(data, moment)
+    if route is None:
+        return None
+    reduced = route == DHW_SETPOINT_REDUCED
+    if data.plant.galevo_dhw_temperature_write_error(comfort=not reduced, reduced=reduced):
+        return None
+    return route
 
 
 EM20_MODE_STATES = {

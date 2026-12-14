@@ -17,6 +17,7 @@ CONF_BASE_URL: Final = "base_url"
 CONF_GATEWAY_ID: Final = "gateway_id"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_TANK_CHARGING: Final = "tank_charging"
+CONF_SCHEDULE_AWARE_DHW: Final = "schedule_aware_dhw"
 
 PLATFORMS: Final = [
     "binary_sensor",

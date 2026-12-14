@@ -23,6 +23,10 @@ In the screenshot, the compressor is on and the heating circuit is active. The o
 
 The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor. On Galevo the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
 
+To edit the same target from the native Galevo water heater, enable
+[schedule-aware editing](entities.md#schedule-aware-hot-water-target-opt-in).
+This setting works independently of the tank priority and charging options.
+
 ### When a reading appears
 
 A reading with no source leaves a blank space so the other values stay in place. For example, a gateway without a return sensor cannot show Return or calculate ΔT. **Heating circuit → Supply** is the measured water temperature. **Supply target** is the water temperature requested for that circuit.
@@ -69,11 +73,17 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 **Galevo EM20 charging estimate.** To use it, enable **Estimated DHW charging** on the ELCO device in Home Assistant. The card automatically selects it when the device has no enabled Q3 entity. The tank reads **Charging (estimated)**, **Idle (estimated)** or **Unknown (estimated)**. The source also appears under **Operating status sources** in the editor. An explicit selection takes priority. Clearing it restores automatic matching. If the selected source temporarily goes unavailable, the card keeps that source, shows its unknown status and clears the connecting pipes. The weekly Comfort/Reduced period does not indicate charging.
 
+When the card uses the charging estimate, all route arrows require a recognized heating mode. On an EM20, the pump may still run during `timeguard` or `standby`. The running signal alone cannot identify the destination. The card keeps the pump and coil indications visible and leaves the connecting pipes gray in these modes or when the operating mode is missing. A controller with a direct Q3 output can still show a route without a separate mode sensor.
+
 ### Hot-water priority
 
 Leave **Prefer hot water during estimated charging** off unless your installer or hydraulic diagram confirms that the valve diverts heat to the tank during charging. With it on, the connecting arrows point to the tank when the pump is running, the circuit is active and the charging estimate is on. The circuit still reads **Active** and the tank still says **Charging (estimated)**. The setting affects only the diagram.
 
 Enable **Estimated DHW charging** on a Galevo EM20 device first. The switch appears under **Diagram appearance** when the card can match the estimate, heat pump mode, running state, heating activity and update timestamp to the same device without an enabled Q3. The YAML option is `dhw_priority: true`. Selecting a different device in the editor clears it.
+
+If the switch is missing after an upgrade, check **Operating status sources** for disabled sensors or overrides from another device. The card and editor share one Home Assistant lookup. If the registry returns an incomplete list, they retry after one second. If it stays incomplete, the card shows a mapping error and retries on a dashboard update after 30 seconds. This does not poll Remocon.
+
+If all required sources are present, open the dashboard in a fresh tab after the Home Assistant restart. Check **Settings → Dashboards → Resources** for an old manual copy of the card. The first copy loaded in a tab defines its editor for that tab. Keep your existing card and its settings.
 
 The extra arrow requires a heating mode and a successful update within 150 minutes or the configured maximum age if shorter. It disappears when that time expires. Missing or conflicting inputs, a reported fault, cooling or defrost prevent the extra arrow.
 
@@ -119,7 +129,7 @@ On a **Sections** dashboard, the recommended size is **Full width × Fit to cont
 
 Under **Temperature sources** or **Operating status sources**, select an entity to override an automatic match. Clear that field to restore automatic matching. **Show last updated** displays the integration’s last successful update. To enable **Stale** detection, separately select **Last successful sample timestamp** under **Operating status sources**, then set **Maximum reading age** to allow for your polling interval. The default is 150 minutes.
 
-For a missing or unexpected reading, expand its source section to inspect the matched entity and its value. **Heat pump operating mode** is optional on gateways that expose a separate mode sensor.
+For a missing or unexpected reading, expand its source section to inspect the matched entity and its value. When using estimated charging, check **Heat pump operating mode** if the pump runs but no arrows appear.
 
 ## Migrate from the manual preview
 

@@ -8,6 +8,9 @@
   },
   "exceptions": {
     "dhw_mode_changed": { "message": "The hot-water mode changed or is unknown. Check the refreshed target and try again." },
+    "dhw_combined_change": { "message": "Change the hot-water mode and temperature separately" },
+    "dhw_target_unknown": { "message": "The active hot-water target cannot be edited. Check the mode, boost and weekly program." },
+    "dhw_target_changed": { "message": "The active hot-water target changed. Check the refreshed value and try again." },
     "target_required": { "message": "A target temperature is required" },
     "season_unavailable": { "message": "Remocon did not report the current plant season" },
     "select_direct_mode": { "message": "Select Comfort or Reduced before editing the thermostat" },
@@ -63,7 +66,8 @@
         "title": "ELCO Aerotop options",
         "data": {
           "scan_interval": "Polling interval in seconds",
-          "tank_charging": "Use tank temperature and flow to estimate hot-water charging (experimental)"
+          "tank_charging": "Use tank temperature and flow to estimate hot-water charging (experimental)",
+          "schedule_aware_dhw": "Show and edit the hot-water target currently in effect (follows the weekly program)"
         }
       }
     }
