@@ -149,7 +149,7 @@ async def test_unknown_schedule_and_invalid_boost_cannot_start(hass, em20_fixtur
 
 
 @pytest.mark.freeze_time("2026-12-07T17:59:55Z", real_asyncio=True)
-async def test_boundary_does_not_reuse_tank_or_poll(hass, em20_fixture, freezer):
+async def test_boundary_reobserves_without_reusing_memory_or_polling(hass, em20_fixture, freezer):
     api, _, _, _ = em20_fixture
     coordinator = await _trial(hass, em20_fixture, 45)
     assert _charging(hass) == "on"
@@ -158,7 +158,10 @@ async def test_boundary_does_not_reuse_tank_or_poll(hass, em20_fixture, freezer)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     api.async_get_galevo_data.assert_not_awaited()
-    assert _charging(hass) == "unavailable"
+    # The boundary clears the hysteresis memory, but the last tank sample is
+    # still physically valid: 45 degrees against the new reduced target 40 is
+    # immediate evidence against charging, so the estimate never blinds itself.
+    assert _charging(hass) == "off"
     await _refresh(hass, coordinator)
     assert _charging(hass) == "off"
 

@@ -296,6 +296,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             # The new target is known but the last tank sample predates it.
             self.tank_charging.clear()
             self._flow_sequence = None
+            # The stored tank sample does not jump at a program boundary, so it
+            # is still sound evidence under the new target. Re-observing right
+            # away keeps the estimate available instead of blinding it for up
+            # to one scan interval exactly when charging typically starts.
+            self.tank_charging.observe(self.data, dt_util.now())
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
